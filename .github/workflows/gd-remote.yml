@@ -1,7 +1,7 @@
 name: GD Remote build
 
 # Builds Windows x64 (portable installer, signed when WINDOWS_PFX_BASE64 is set)
-# and Android arm64 (APK signed with ANDROID_SIGNING_KEY), then publishes them
+# and Android arm64 + x86_64 (APKs signed with ANDROID_SIGNING_KEY), then publishes them
 # as a prerelease on the given tag.
 on:
   workflow_dispatch:

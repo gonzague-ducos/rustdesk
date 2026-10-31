@@ -2,7 +2,7 @@
 
 GD Remote est un client RustDesk (GPLv3) rebrandé par SARL IN SET. Il ne parle qu'à notre serveur `relay.gd.solutions` : le serveur et la clé sont figés dans l'application (Paramètres › Réseau grisé). Aucun service tiers, aucun compte à créer.
 
-Téléchargements : https://github.com/kitpedago/rustdesk/releases (prendre la dernière release, fichiers `GD-Remote-<version>-x86_64.exe` pour Windows et `GD-Remote-<version>-aarch64-signed.apk` pour Android).
+Téléchargements : https://github.com/kitpedago/rustdesk/releases (prendre la dernière release, fichiers `GD-Remote-<version>-x86_64.exe` pour Windows, `GD-Remote-<version>-aarch64-signed.apk` pour Android (téléphones, tablettes, Chromebooks ARM) et `GD-Remote-<version>-x86_64-signed.apk` pour les Chromebooks Intel).
 
 Deux usages :
 
@@ -62,7 +62,7 @@ La version portable ne connaît aussi que `relay.gd.solutions` : un tiers ne peu
 ## 4. Mobiles
 
 **Android (GD Remote, APK)**
-- Installer l'APK : autoriser l'installation depuis cette source, puis « Installer ».
+- Installer l'APK : autoriser l'installation depuis cette source, puis « Installer ». Téléphone ou tablette : fichier `aarch64`. Chromebook : `aarch64` si processeur ARM (MediaTek, Snapdragon), `x86_64` si Intel ou AMD ; en cas de doute, le mauvais fichier refuse simplement de s'installer. Hors Play Store, un Chromebook n'installe un APK que par ADB (environnement Linux activé, « Débogage ADB » coché dans les paramètres Linux).
 - Contrôler : onglet « Connexion », saisir l'ID. Les gestes sont expliqués au premier lancement (un doigt = souris, deux doigts = défilement, long appui = clic droit).
 - Être contrôlé : onglet « Partager l'écran » › « Démarrer le service », accepter la capture d'écran Android (MediaProjection). Pour le contrôle tactile à distance, activer le service d'accessibilité **GD Remote Input** quand l'app le propose. Un mot de passe permanent peut être posé comme sur Windows (crayon à côté du mot de passe).
 - Ne pas tuer l'app pour garder le service actif ; désactiver l'optimisation de batterie pour GD Remote si Android coupe le service.
