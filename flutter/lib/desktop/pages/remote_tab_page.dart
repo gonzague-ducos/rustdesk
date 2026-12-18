@@ -144,7 +144,12 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         ),
         selectedBorderColor: MyTheme.accent,
         pageViewBuilder: (pageView) => pageView,
-        labelGetter: DesktopTab.tablabelGetter,
+        labelGetter: (peerId) {
+          final title = windowViewTitles[peerId];
+          return title == null
+              ? DesktopTab.tablabelGetter(peerId)
+              : RxString(title);
+        },
         tabBuilder: (key, icon, label, themeConf) => Obx(() {
           final connectionType = ConnectionTypeState.find(key);
           if (!connectionType.isValid()) {
@@ -531,7 +536,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       final remotePage =
           tabController.state.value.selectedTabInfo.page as RemotePage;
       final ffi = remotePage.ffi;
-      final displayRect = ffi.ffiModel.displaysRect();
+      final displayRect = ffi.ffiModel.rect;
       if (displayRect != null) {
         final wc = WindowController.fromWindowId(windowId());
         Rect? frame;

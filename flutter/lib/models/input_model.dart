@@ -448,6 +448,7 @@ class InputModel {
   // mouse
   final isPhysicalMouse = false.obs;
   int _lastButtons = 0;
+  bool get hasPressedButtons => _lastButtons != 0;
   Offset lastMousePos = Offset.zero;
   int _lastWheelTsUs = 0;
 
@@ -1556,6 +1557,10 @@ class InputModel {
   }
 
   void onPointUpImage(PointerUpEvent e) {
+    // After this handler: the release itself still uses the frozen crop.
+    if (e.buttons == 0) {
+      Future.microtask(() => parent.target?.ffiModel.flushWindowRect());
+    }
     if (isDesktop) _queryOtherWindowCoords = false;
     if (isViewOnly && !showMyCursor) return;
     if (isViewCamera) return;

@@ -292,6 +292,9 @@ class PeerBoolOption {
       Get.find<RxBool>(tag: tag(id, opt));
 }
 
+/// Title of the single remote window a session shows, by peer id.
+final windowViewTitles = <String, String>{}.obs;
+
 class PeerStringOption {
   static String tag(String id, String opt) => 'peer_{$opt}_$id';
 

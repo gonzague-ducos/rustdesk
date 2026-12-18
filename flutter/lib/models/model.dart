@@ -41,6 +41,7 @@ import '../common.dart';
 import '../utils/image.dart' as img;
 import '../common/widgets/dialog.dart';
 import 'input_model.dart';
+import 'window_view.dart';
 import 'platform_model.dart';
 import 'package:flutter_hbb/utils/scale.dart';
 
@@ -181,6 +182,140 @@ class FfiModel with ChangeNotifier {
 
   Rect? globalDisplaysRect() => _getDisplaysRect(_pi.displays, true);
   Rect? displaysRect() => _getDisplaysRect(_pi.getCurDisplays(), false);
+
+  // Single remote window shown instead of the whole display.
+  WindowView? _windowView;
+  Rect? _pendingWindowRect;
+  Completer<bool>? _windowViewReady;
+  final remoteWindows = <RemoteWindow>[].obs;
+  WindowView? get windowView => _windowView;
+
+  Rect? _viewRect() {
+    final display = displaysRect();
+    final window = _windowView?.rect;
+    if (display == null || window == null) return display;
+    return cropToDisplay(window, display) ?? display;
+  }
+
+  void requestWindowList() => bind.sessionWindowView(
+      sessionId: sessionId, action: 'list', windowId: '');
+
+  /// True once the view is cropped to the window.
+  Future<bool> selectWindow(RemoteWindow window) {
+    _finishWindowSelection(false);
+    _pendingWindowRect = null;
+    _windowView = WindowView(window.id, window.title);
+    final ready = _windowViewReady = Completer<bool>();
+    bind.sessionWindowView(
+        sessionId: sessionId, action: 'select', windowId: window.id);
+    return ready.future.timeout(const Duration(seconds: 3), onTimeout: () {
+      if (identical(_windowViewReady, ready)) leaveWindowView(notice: true);
+      return false;
+    });
+  }
+
+  void _finishWindowSelection(bool ok) {
+    final ready = _windowViewReady;
+    _windowViewReady = null;
+    if (ready != null && !ready.isCompleted) ready.complete(ok);
+  }
+
+  Future<void> leaveWindowView(
+      {bool tellPeer = true, bool notice = false}) async {
+    if (_windowView == null) return;
+    _windowView = null;
+    _pendingWindowRect = null;
+    _finishWindowSelection(false);
+    if (tellPeer) {
+      bind.sessionWindowView(
+          sessionId: sessionId, action: 'stop', windowId: '');
+    }
+    _setWindowViewTitle(null);
+    if (notice) showToast(translate('window-view-ended'));
+    await updateCurDisplay(sessionId);
+    notifyListeners();
+  }
+
+  void _setWindowViewTitle(String? title) {
+    final id = parent.target?.id;
+    if (id == null) return;
+    if (title == null) {
+      windowViewTitles.remove(id);
+    } else {
+      windowViewTitles[id] = title;
+    }
+    WindowController.fromWindowId(stateGlobal.windowId)
+        .setTitle(title ?? getWindowNameWithId(id));
+  }
+
+  /// Forgets the window when the peer no longer tracks it either.
+  void _dropWindowView() {
+    if (_windowView == null) return;
+    _windowView = null;
+    _pendingWindowRect = null;
+    _finishWindowSelection(false);
+    // This may run while widgets are being torn down.
+    Future.microtask(() => _setWindowViewTitle(null));
+  }
+
+  Future<void> handleWindowRect(Map<String, dynamic> evt) async {
+    final view = _windowView;
+    if (view == null) return;
+    if (evt['id'] != view.id) {
+      // Before the first answer this is the previous window's last position.
+      // Later, another local window of this peer has taken the view over.
+      if (view.rect != null) await leaveWindowView(tellPeer: false);
+      return;
+    }
+    if (evt['gone'] == 'true') {
+      await leaveWindowView(tellPeer: false, notice: true);
+      return;
+    }
+    final rect = Rect.fromLTWH(
+        double.parse(evt['x']),
+        double.parse(evt['y']),
+        double.parse(evt['width']),
+        double.parse(evt['height']));
+    if (parent.target?.inputModel.hasPressedButtons == true) {
+      // Moving the crop under a drag would feed back into the drag.
+      _pendingWindowRect = rect;
+      return;
+    }
+    await _applyWindowRect(view, rect);
+  }
+
+  Future<void> flushWindowRect() async {
+    final view = _windowView;
+    final rect = _pendingWindowRect;
+    _pendingWindowRect = null;
+    if (view != null && rect != null) await _applyWindowRect(view, rect);
+  }
+
+  Future<void> _applyWindowRect(WindowView view, Rect rect) async {
+    final ffi = parent.target;
+    if (ffi == null) return;
+    final display = displayOf(rect, [
+      for (final d in _pi.displays)
+        Rect.fromLTWH(d.x, d.y, d.width.toDouble(), d.height.toDouble())
+    ]);
+    if (display == null) {
+      await leaveWindowView(notice: true);
+      return;
+    }
+    view.rect = rect;
+    view.display = display;
+    if (_pi.currentDisplay != display) {
+      openMonitorInTheSameTab(display, ffi, _pi,
+          updateCursorPos: false, recordSelection: false);
+    }
+    await updateCurDisplay(sessionId);
+    if (!identical(_windowView, view)) return;
+    if (_windowViewReady != null) {
+      _setWindowViewTitle(view.title);
+      _finishWindowSelection(true);
+    }
+    notifyListeners();
+  }
   Rect? _getDisplaysRect(List<Display> displays, bool useDisplayScale) {
     if (displays.isEmpty) {
       return null;
@@ -248,6 +383,7 @@ class FfiModel with ChangeNotifier {
 
   clear() {
     _pi = PeerInfo();
+    _dropWindowView();
     lastUserDisplay = null;
     _cancelPendingMonitorRestore();
     _secure = null;
@@ -342,6 +478,10 @@ class FfiModel with ChangeNotifier {
         handleSyncPeerInfo(evt, sessionId, peerId);
       } else if (name == 'sync_platform_additions') {
         handlePlatformAdditions(evt, sessionId, peerId);
+      } else if (name == 'window_list') {
+        remoteWindows.value = RemoteWindow.parseList(evt['windows'] ?? '');
+      } else if (name == 'window_rect') {
+        await handleWindowRect(evt);
       } else if (name == 'connection_ready') {
         setConnectionType(peerId, evt['secure'] == 'true',
             evt['direct'] == 'true', evt['stream_type'] ?? '');
@@ -779,7 +919,7 @@ class FfiModel with ChangeNotifier {
 
   Future<void> updateCurDisplay(SessionID sessionId,
       {updateCursorPos = false}) async {
-    final newRect = displaysRect();
+    final newRect = _viewRect();
     if (newRect == null) {
       return;
     }
@@ -1333,6 +1473,7 @@ class FfiModel with ChangeNotifier {
 
   /// Handle the peer info event based on [evt].
   handlePeerInfo(Map<String, dynamic> evt, String peerId, bool isCache) async {
+    _dropWindowView();
     parent.target?.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
 
     _queryAuditGuid(peerId);
@@ -1772,6 +1913,10 @@ class FfiModel with ChangeNotifier {
   // Directly switch to the new display without waiting for the response.
   switchToNewDisplay(int display, SessionID sessionId, String peerId,
       {bool updateCursorPos = false}) {
+    if (_windowView != null && _windowView!.display != display) {
+      // The user picked a monitor.
+      leaveWindowView();
+    }
     // no need to wait for the response
     pi.currentDisplay = display;
     updateCurDisplay(sessionId, updateCursorPos: updateCursorPos);
