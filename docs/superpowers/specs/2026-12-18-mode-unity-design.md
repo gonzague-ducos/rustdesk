@@ -28,7 +28,7 @@ Voie écartée : capturer chaque fenêtre (`Windows.Graphics.Capture`). Nouvelle
 4. Fermer l'appli ferme sa fenêtre locale. Fermer la fenêtre locale par la barre des tâches rend l'appli au laptop sans la fermer.
 5. La connexion se termine avec la dernière fenêtre locale.
 
-Si l'hôte ne gère pas les écrans virtuels, le bouton garde le comportement actuel : une seule fenêtre, sur l'écran physique.
+Si l'hôte ne gère pas les écrans virtuels, notamment quand son service Windows est arrêté, le bouton garde le comportement actuel : une seule fenêtre, sur l'écran physique.
 
 ## PC distant
 

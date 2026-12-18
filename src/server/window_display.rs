@@ -68,7 +68,9 @@ unsafe extern "system" fn find_monitor(
 }
 
 pub fn is_supported() -> bool {
-    crate::platform::is_installed()
+    // The driver is out of reach without the service.
+    crate::platform::windows::is_self_service_running()
+        && crate::platform::is_installed()
         && virtual_display_manager::is_amyuni_idd()
         && virtual_display_manager::is_virtual_display_supported()
 }
