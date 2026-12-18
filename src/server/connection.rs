@@ -5318,8 +5318,11 @@ impl Connection {
             return;
         }
         self.closed = true;
+        // Unsubscribes before the display numbers can be given to another connection.
         #[cfg(windows)]
-        self.window_views.clear();
+        for id in self.window_views.keys().copied().collect::<Vec<_>>() {
+            self.close_window(id);
+        }
         // If voice A,B -> C, and A,B has voice call
         // B disconnects, C will reset the voice call input.
         //

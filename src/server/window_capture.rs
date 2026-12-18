@@ -63,15 +63,19 @@ pub fn set_window(display: usize, id: u64) {
     }
 }
 
+fn get_window(display: usize) -> Option<u64> {
+    WINDOWS.lock().unwrap().get(&display).copied().flatten()
+}
+
 pub(super) fn get_capturer(display: usize) -> ResultType<CapturerInfo> {
-    let Some(id) = WINDOWS.lock().unwrap().get(&display).copied().flatten() else {
+    let Some(id) = get_window(display) else {
         bail!("Window {display} is not ready");
     };
     let hwnd = id as usize as HWND;
     let Some(r) = frame(hwnd) else {
         bail!("Window {display} is gone");
     };
-    let capturer = Capturer::new(hwnd)?;
+    let capturer = Capturer::new(hwnd, display)?;
     let privacy_mode_id = get_privacy_mode_conn_id().unwrap_or(INVALID_PRIVACY_MODE_CONN_ID);
     Ok(CapturerInfo {
         origin: (r.left, r.top),
@@ -87,6 +91,7 @@ pub(super) fn get_capturer(display: usize) -> ResultType<CapturerInfo> {
 
 struct Capturer {
     hwnd: HWND,
+    display: usize,
     width: i32,
     height: i32,
     outer: (i32, i32),
@@ -100,7 +105,7 @@ struct Capturer {
 }
 
 impl Capturer {
-    fn new(hwnd: HWND) -> Result<Self> {
+    fn new(hwnd: HWND, display: usize) -> Result<Self> {
         unsafe {
             let (Some(r), Some(outer)) = (frame(hwnd), outer_rect(hwnd)) else {
                 return Err(ErrorKind::NotFound.into());
@@ -115,6 +120,7 @@ impl Capturer {
             }
             let mut c = Self {
                 hwnd,
+                display,
                 width,
                 height,
                 outer,
@@ -148,6 +154,10 @@ impl Capturer {
 
     unsafe fn shoot(&mut self) -> Result<()> {
         let hwnd = self.hwnd;
+        // The number may have been given to another window since.
+        if get_window(self.display) != Some(hwnd as usize as u64) {
+            return Err(ErrorKind::NotFound.into());
+        }
         if IsIconic(hwnd) != FALSE || IsHungAppWindow(hwnd) != FALSE {
             return Err(ErrorKind::WouldBlock.into());
         }
