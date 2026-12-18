@@ -692,7 +692,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
         return const SizedBox.shrink();
       }
       // If toolbar is hidden, return empty widget
-      if (hide.value) {
+      if (hide.value || stateGlobal.bareWindow.isTrue) {
         return const SizedBox.shrink();
       }
       final edge = _edge.value;
@@ -1315,8 +1315,7 @@ class _WindowMenu extends StatelessWidget {
         ffi.connType == ConnType.defaultConn &&
         ffiModel.keyboard &&
         !ffiModel.viewOnly &&
-        ffiModel.pi.platformAdditions[kPlatformAdditionsSupportWindowView] ==
-            true;
+        ffiModel.pi.platformAdditions[kPlatformAdditionsSupportWindowView] == 2;
     if (!supported) return Offstage();
     return _IconSubmenuButton(
       tooltip: 'Window',
@@ -1357,39 +1356,22 @@ class _WindowMenu extends StatelessWidget {
   Future<void> _select(RemoteWindow window) async {
     if (!await ffi.ffiModel.selectWindow(window)) return;
     try {
-      await _fitLocalWindow();
+      final wc = WindowController.fromWindowId(stateGlobal.windowId);
+      if (stateGlobal.fullscreen.isTrue) {
+        setFullscreen(false);
+        // Wait for the native fullscreen exit to update the window frame.
+        await Future.delayed(const Duration(milliseconds: 700));
+      }
+      if (await wc.isMaximized()) {
+        await wc.unmaximize();
+        stateGlobal.setMaximized(false);
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+      await ffi.ffiModel.enterBareWindow();
     } catch (e) {
       // The session window may have been closed meanwhile.
       debugPrint('Failed to fit the window view: $e');
     }
-  }
-
-  Future<void> _fitLocalWindow() async {
-    final wc = WindowController.fromWindowId(stateGlobal.windowId);
-    if (stateGlobal.fullscreen.isTrue) {
-      setFullscreen(false);
-      // Wait for the native fullscreen exit to update the window frame.
-      await Future.delayed(const Duration(milliseconds: 700));
-    }
-    if (await wc.isMaximized()) {
-      await wc.unmaximize();
-      stateGlobal.setMaximized(false);
-      await Future.delayed(const Duration(milliseconds: 300));
-    }
-    final remote = ffi.ffiModel.rect?.size;
-    final canvas = ffi.canvasModel.getSize();
-    if (remote == null || remote.isEmpty || canvas.isEmpty) return;
-    final dpr = ffi.canvasModel.devicePixelRatio;
-    final target = fitLocalSize(remote, canvas, dpr);
-    // Native frames are in physical pixels on Windows, logical elsewhere.
-    final unit = isWindows ? dpr : 1.0;
-    final frame = await wc.getFrame();
-    // Keep room for the toolbar.
-    await wc.setFrame(Rect.fromLTWH(
-        frame.left,
-        frame.top,
-        max(300 * unit, frame.width + (target.width - canvas.width) * unit),
-        max(300 * unit, frame.height + (target.height - canvas.height) * unit)));
   }
 }
 

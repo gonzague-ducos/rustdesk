@@ -13,6 +13,8 @@ class StateGlobal {
   bool _isMinimized = false;
   final RxBool isMaximized = false.obs;
   final RxBool _showTabBar = true.obs;
+  // The window looks like the remote window it shows.
+  final RxBool _bareWindow = false.obs;
   final RxDouble _resizeEdgeSize = RxDouble(windowResizeEdgeSize);
   final RxDouble _windowBorderWidth = RxDouble(kWindowBorderWidth);
   final RxBool showRemoteToolBar = false.obs;
@@ -40,7 +42,10 @@ class StateGlobal {
   int get windowId => _windowId;
   RxBool get fullscreen => _fullscreen;
   bool get isMinimized => _isMinimized;
-  double get tabBarHeight => fullscreen.isTrue ? 0 : kDesktopRemoteTabBarHeight;
+  RxBool get bareWindow => _bareWindow;
+  double get tabBarHeight => fullscreen.isTrue || bareWindow.isTrue
+      ? 0
+      : kDesktopRemoteTabBarHeight;
   RxBool get showTabBar => _showTabBar;
   RxDouble get resizeEdgeSize => _resizeEdgeSize;
   RxDouble get windowBorderWidth => _windowBorderWidth;
@@ -69,12 +74,21 @@ class StateGlobal {
         refreshResizeEdgeSize();
       }
       if (!isMacOS) {
-        _windowBorderWidth.value = v ? 0 : kWindowBorderWidth;
+        _windowBorderWidth.value =
+            v || _bareWindow.isTrue ? 0 : kWindowBorderWidth;
       }
     }
   }
 
   setMinimized(bool v) => _isMinimized = v;
+
+  setBareWindow(bool v) {
+    if (_bareWindow.value == v) return;
+    _bareWindow.value = v;
+    _showTabBar.value = !v && _fullscreen.isFalse;
+    _windowBorderWidth.value =
+        v || _fullscreen.isTrue || isMaximized.isTrue ? 0 : kWindowBorderWidth;
+  }
 
   setFullscreen(bool v, {bool procWnd = true}) {
     if (_fullscreen.value != v) {

@@ -26,13 +26,20 @@ void main() {
     expect(displayOf(const Rect.fromLTWH(9000, 0, 10, 10), [main, left]), null);
   });
 
-  test('local size is 1:1 when it fits, and never grows', () {
-    expect(fitLocalSize(const Size(800, 600), const Size(1600, 900), 1),
-        const Size(800, 600));
-    expect(fitLocalSize(const Size(900, 600), const Size(1600, 900), 1.5),
-        const Size(600, 400));
-    expect(fitLocalSize(const Size(3200, 1800), const Size(1600, 900), 1),
-        const Size(1600, 900));
+  test('the local frame follows the remote size within the screen', () {
+    const frame = Rect.fromLTWH(100, 100, 816, 608);
+    const canvas = Size(800, 600);
+    expect(fitFrame(frame, canvas, canvas, main), frame);
+    expect(fitFrame(frame, canvas, const Size(1000, 700), main),
+        const Rect.fromLTWH(100, 100, 1016, 708));
+    // Moved back so that it stays on screen.
+    expect(
+        fitFrame(const Rect.fromLTWH(1900, 100, 800, 600), canvas,
+            const Size(1000, 700), main),
+        const Rect.fromLTWH(1560, 100, 1000, 700));
+    expect(fitFrame(frame, canvas, const Size(4000, 3000), main), main);
+    expect(fitFrame(frame, canvas, const Size(10, 10), null, minSide: 200).size,
+        const Size(200, 200));
   });
 
   test('window list survives bad json', () {

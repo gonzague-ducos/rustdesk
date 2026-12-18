@@ -504,6 +504,7 @@ class _RemotePageState extends State<RemotePage>
     }
     if (isMacOS) stateGlobal.getInputSource(force: true);
     stateGlobal.isFocused.value = true;
+    _ffi.ffiModel.focusRemoteWindow();
 
     // Normal macOS windows wait for PointerEnter or PointerDown. A focused
     // fullscreen Space queues delayed recovery; if this window blurs again, the
@@ -572,6 +573,12 @@ class _RemotePageState extends State<RemotePage>
     super.onWindowResize();
     // Update pointer lock center when window is resized
     _updatePointerLockCenterIfNeeded();
+  }
+
+  @override
+  void onWindowResized() {
+    super.onWindowResized();
+    _ffi.ffiModel.resizeRemoteWindow();
   }
 
   @override

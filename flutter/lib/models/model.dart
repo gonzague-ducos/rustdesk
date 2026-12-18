@@ -187,8 +187,16 @@ class FfiModel with ChangeNotifier {
   WindowView? _windowView;
   Rect? _pendingWindowRect;
   Completer<bool>? _windowViewReady;
+  Timer? _resizeRemoteTimer;
+  bool _onWindowCaption = false;
   final remoteWindows = <RemoteWindow>[].obs;
   WindowView? get windowView => _windowView;
+
+  /// Dragging from here should move the local window.
+  bool get isOnWindowCaption =>
+      _onWindowCaption &&
+      _windowView?.rect != null &&
+      stateGlobal.bareWindow.isTrue;
 
   Rect? _viewRect() {
     final display = displaysRect();
@@ -198,7 +206,7 @@ class FfiModel with ChangeNotifier {
   }
 
   void requestWindowList() => bind.sessionWindowView(
-      sessionId: sessionId, action: 'list', windowId: '');
+      sessionId: sessionId, action: 'list', arg: '');
 
   /// True once the view is cropped to the window.
   Future<bool> selectWindow(RemoteWindow window) {
@@ -207,7 +215,7 @@ class FfiModel with ChangeNotifier {
     _windowView = WindowView(window.id, window.title);
     final ready = _windowViewReady = Completer<bool>();
     bind.sessionWindowView(
-        sessionId: sessionId, action: 'select', windowId: window.id);
+        sessionId: sessionId, action: 'select', arg: window.id);
     return ready.future.timeout(const Duration(seconds: 3), onTimeout: () {
       if (identical(_windowViewReady, ready)) leaveWindowView(notice: true);
       return false;
@@ -227,13 +235,74 @@ class FfiModel with ChangeNotifier {
     _pendingWindowRect = null;
     _finishWindowSelection(false);
     if (tellPeer) {
-      bind.sessionWindowView(
-          sessionId: sessionId, action: 'stop', windowId: '');
+      bind.sessionWindowView(sessionId: sessionId, action: 'stop', arg: '');
     }
-    _setWindowViewTitle(null);
+    _resetWindowChrome();
     if (notice) showToast(translate('window-view-ended'));
     await updateCurDisplay(sessionId);
+    await parent.target?.canvasModel.updateViewStyle();
     notifyListeners();
+  }
+
+  void _resetWindowChrome() {
+    _resizeRemoteTimer?.cancel();
+    _onWindowCaption = false;
+    _setWindowViewTitle(null);
+    stateGlobal.setBareWindow(false);
+  }
+
+  /// Makes the local window look like the remote one.
+  Future<void> enterBareWindow() async {
+    if (_windowView?.rect == null) return;
+    // Other tabs need the tab bar.
+    if (RemoteCountState.find().value <= 1) stateGlobal.setBareWindow(true);
+    await parent.target?.canvasModel.updateViewStyle();
+    await _fitLocalWindow();
+  }
+
+  void focusRemoteWindow() {
+    if (_windowView?.rect == null || stateGlobal.bareWindow.isFalse) return;
+    bind.sessionWindowView(sessionId: sessionId, action: 'focus', arg: '');
+  }
+
+  /// Gives the remote window the size of the local one.
+  void resizeRemoteWindow() {
+    if (_windowView?.rect == null || stateGlobal.bareWindow.isFalse) return;
+    _resizeRemoteTimer?.cancel();
+    _resizeRemoteTimer = Timer(const Duration(milliseconds: 200), () async {
+      final wc = WindowController.fromWindowId(stateGlobal.windowId);
+      if (await wc.isMinimized()) return;
+      final canvas = parent.target?.canvasModel.getSize();
+      if (canvas == null ||
+          canvas.isEmpty ||
+          _windowView?.rect == null ||
+          stateGlobal.bareWindow.isFalse) {
+        return;
+      }
+      final size = canvas * ui.window.devicePixelRatio;
+      bind.sessionWindowView(
+          sessionId: sessionId,
+          action: 'resize',
+          arg: '${size.width.round()}x${size.height.round()}');
+    });
+  }
+
+  Future<void> _fitLocalWindow() async {
+    final remote = rect?.size;
+    final canvas = parent.target?.canvasModel.getSize();
+    if (remote == null || canvas == null || canvas.isEmpty) return;
+    final wc = WindowController.fromWindowId(stateGlobal.windowId);
+    if (await wc.isMinimized() || await wc.isMaximized()) return;
+    final dpr = ui.window.devicePixelRatio;
+    // Native frames are in physical pixels on Windows, logical elsewhere.
+    final unit = isWindows ? dpr : 1.0;
+    final frame = await wc.getFrame();
+    final screens = await getScreenRectList();
+    final screen = displayOf(frame, screens);
+    final target = fitFrame(frame, canvas * unit, remote * (unit / dpr),
+        screen == null ? null : screens[screen],
+        minSide: 200 * unit);
+    if (target != frame) await wc.setFrame(target);
   }
 
   void _setWindowViewTitle(String? title) {
@@ -255,7 +324,7 @@ class FfiModel with ChangeNotifier {
     _pendingWindowRect = null;
     _finishWindowSelection(false);
     // This may run while widgets are being torn down.
-    Future.microtask(() => _setWindowViewTitle(null));
+    Future.microtask(_resetWindowChrome);
   }
 
   Future<void> handleWindowRect(Map<String, dynamic> evt) async {
@@ -268,14 +337,33 @@ class FfiModel with ChangeNotifier {
       return;
     }
     if (evt['gone'] == 'true') {
-      await leaveWindowView(tellPeer: false, notice: true);
+      if (view.rect != null && stateGlobal.bareWindow.isTrue) {
+        // The application was closed, and this window stands for it.
+        closeConnection(id: parent.target?.id);
+      } else {
+        await leaveWindowView(tellPeer: false, notice: true);
+      }
       return;
     }
+    if (evt['minimized'] == 'true') {
+      if (view.rect == null) return;
+      if (stateGlobal.bareWindow.isTrue) {
+        await WindowController.fromWindowId(stateGlobal.windowId).minimize();
+      } else {
+        await leaveWindowView(notice: true);
+      }
+      return;
+    }
+    _onWindowCaption = evt['caption'] == 'true';
     final rect = Rect.fromLTWH(
         double.parse(evt['x']),
         double.parse(evt['y']),
         double.parse(evt['width']),
         double.parse(evt['height']));
+    if (rect == view.rect) {
+      _pendingWindowRect = null;
+      return;
+    }
     if (parent.target?.inputModel.hasPressedButtons == true) {
       // Moving the crop under a drag would feed back into the drag.
       _pendingWindowRect = rect;
@@ -302,6 +390,7 @@ class FfiModel with ChangeNotifier {
       await leaveWindowView(notice: true);
       return;
     }
+    final resized = view.rect != null && view.rect!.size != rect.size;
     view.rect = rect;
     view.display = display;
     if (_pi.currentDisplay != display) {
@@ -315,6 +404,12 @@ class FfiModel with ChangeNotifier {
       _finishWindowSelection(true);
     }
     notifyListeners();
+    // While the user is resizing the local window, the remote one follows it.
+    if (resized &&
+        stateGlobal.bareWindow.isTrue &&
+        _resizeRemoteTimer?.isActive != true) {
+      await _fitLocalWindow();
+    }
   }
   Rect? _getDisplaysRect(List<Display> displays, bool useDisplayScale) {
     if (displays.isEmpty) {
@@ -2523,9 +2618,12 @@ class CanvasModel with ChangeNotifier {
   updateSize() => _size = getSize();
 
   updateViewStyle({refreshMousePos = true, notify = true}) async {
-    final style = await bind.sessionGetViewStyle(sessionId: sessionId);
+    var style = await bind.sessionGetViewStyle(sessionId: sessionId);
     if (style == null) {
       return;
+    }
+    if (parent.target?.ffiModel.windowView?.rect != null) {
+      style = kRemoteViewStyleAdaptive;
     }
 
     updateSize();

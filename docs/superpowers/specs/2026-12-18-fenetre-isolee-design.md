@@ -1,6 +1,26 @@
-# Fenêtre isolée (version 1) : conception
+# Fenêtre isolée : conception
 
-Statut : conception validée par gducos le 2026-12-18. Non implémentée.
+Statut : version 1 validée, codée et essayée par gducos le 2026-12-18. Version 2 demandée le même jour après cet essai ; là où elles diffèrent, la section « Version 2 » l'emporte.
+
+## Version 2 : sans habillage, verrouillée
+
+Retour d'essai : la version 1 ne se distinguait pas assez du partage classique. Demande : une seule fenêtre, qu'on ne peut pas changer, sans habillage GD Remote.
+
+- **Habillage** : onglet, bordure et barre d'outils masqués dès que la fenêtre est isolée. Choisir une autre fenêtre devient impossible ; fermer la fenêtre locale termine la session.
+- **Verrouillage** : l'hôte garde la fenêtre au-dessus des autres (`HWND_TOPMOST`) et lui rend son état initial à la fin. Le focus local redonne le focus à la fenêtre distante, ou à sa boîte de dialogue ouverte.
+- **Déplacement** : l'hôte signale si le curseur est sur une barre de titre (`WM_NCHITTEST`). Un glisser à cet endroit déplace la fenêtre locale ; un clic ou un double-clic est transmis au relâchement.
+- **Taille** : redimensionner la fenêtre locale redimensionne la fenêtre distante, dans la limite de la zone de travail distante. Un changement distant ajuste la fenêtre locale, dans la limite de l'écran local. Échelle adaptative imposée.
+- **Réduire** : réduire à distance réduit la fenêtre locale ; la restaurer restaure la fenêtre distante.
+- **Fermer** : la fermeture de l'appli distante ferme la fenêtre locale et la session.
+- **Compatibilité** : `support_window_view` vaut désormais `2`. Une version 1 en face masque le bouton.
+
+Limites connues :
+
+- Si la fenêtre locale contient plusieurs onglets, l'habillage reste affiché.
+- Une reconnexion ramène à l'écran entier, avec l'habillage.
+- Si GD Remote s'arrête brutalement à distance, la fenêtre peut rester au-dessus des autres jusqu'à sa fermeture.
+- L'icône de la barre des tâches reste celle de GD Remote ; seul le titre change.
+- Les menus qui débordent restent coupés.
 
 ## But
 

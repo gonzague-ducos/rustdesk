@@ -838,8 +838,17 @@ message WindowRect {
   sint32 y = 3;
   int32 width = 4;
   int32 height = 5;
-  // Closed, minimized or refused: the other fields but id are unset.
+  // Closed or refused: the other fields but id are unset.
   bool gone = 6;
+  // The position is unset.
+  bool minimized = 7;
+  // The cursor is over the title bar.
+  bool caption = 8;
+}
+
+message WindowSize {
+  int32 width = 1;
+  int32 height = 2;
 }
 
 message WindowViewAction {
@@ -847,6 +856,8 @@ message WindowViewAction {
     bool list = 1;
     uint64 select = 2;
     bool stop = 3;
+    bool focus = 4;
+    WindowSize resize = 5;
   }
 }
 

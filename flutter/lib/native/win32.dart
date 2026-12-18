@@ -19,6 +19,21 @@ int getWindowsTargetBuildNumber_() {
   return buildNumber;
 }
 
+/// Tells the Flutter view of the foreground window that the left button is up.
+///
+/// A native window move swallows the release, so Flutter would keep reporting
+/// the button as pressed.
+///
+/// [Note]
+/// Please use this function wrapped with `Platform.isWindows`.
+void releaseFlutterLeftButton() {
+  final className = 'FLUTTERVIEW'.toNativeUtf16();
+  final view = win32.FindWindowEx(
+      win32.GetForegroundWindow(), 0, className, nullptr);
+  calloc.free(className);
+  if (view != 0) win32.PostMessage(view, win32.WM_LBUTTONUP, 0, 0);
+}
+
 /// Get Windows OS version pointer
 ///
 /// [Note]

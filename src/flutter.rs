@@ -959,6 +959,8 @@ impl InvokeUiSession for FlutterHandler {
                 ("width", &r.width.to_string()),
                 ("height", &r.height.to_string()),
                 ("gone", &r.gone.to_string()),
+                ("minimized", &r.minimized.to_string()),
+                ("caption", &r.caption.to_string()),
             ],
             &[],
         );

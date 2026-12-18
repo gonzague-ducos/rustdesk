@@ -274,7 +274,7 @@ class RustdeskImpl {
   Future<void> sessionWindowView(
       {required UuidValue sessionId,
       required String action,
-      required String windowId,
+      required String arg,
       dynamic hint}) {
     return Future.value();
   }

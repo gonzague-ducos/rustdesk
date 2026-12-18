@@ -7,15 +7,15 @@ use std::{
     mem::{size_of, zeroed},
     ptr::null_mut,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        mpsc::{channel, RecvTimeoutError, Sender},
         Arc,
     },
     time::Duration,
 };
 use winapi::{
     shared::{
-        minwindef::{BOOL, DWORD, FALSE, LPARAM, TRUE},
-        windef::{HWND, RECT},
+        minwindef::{BOOL, DWORD, FALSE, LPARAM, LRESULT, TRUE},
+        windef::{HWND, POINT, RECT},
     },
     um::{dwmapi::DwmGetWindowAttribute, processthreadsapi::GetCurrentThreadId, winuser::*},
 };
@@ -23,21 +23,32 @@ use winapi::{
 const EXTENDED_FRAME_BOUNDS: DWORD = 9;
 const CLOAKED: DWORD = 14;
 const MAX_TITLE: usize = 256;
-const POLL: Duration = Duration::from_millis(200);
+// Short, as the peer must know about the title bar before the button goes down.
+const POLL: Duration = Duration::from_millis(50);
+const HIT_TEST_TIMEOUT_MS: u32 = 50;
+const LOG_INTERVAL: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct State {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    minimized: bool,
+    caption: bool,
+}
+
+enum Command {
+    Focus,
+    Resize(i32, i32),
+}
 
 /// Tracks the selected window until dropped.
-pub struct WindowView(Arc<AtomicBool>);
-
-impl Drop for WindowView {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
-}
+pub struct WindowView(Sender<Command>);
 
 impl WindowView {
     pub fn start(id: u64, mut conn: ConnInner) -> Self {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
+        let (tx, rx) = channel();
         std::thread::spawn(move || {
             crate::platform::try_change_desktop();
             // The id comes from the peer: only accept one we would list.
@@ -47,21 +58,43 @@ impl WindowView {
             }
             let hwnd = id as usize as HWND;
             activate(hwnd);
+            place(hwnd, None);
+            let was_topmost = is_topmost(hwnd);
+            if !was_topmost {
+                set_topmost(hwnd, true);
+            }
             let mut last = None;
-            while !stopped.load(Ordering::Relaxed) {
-                let bounds = bounds(hwnd);
-                if bounds.is_none() {
+            loop {
+                let state = state(hwnd);
+                if state.is_none() {
                     send_rect(&mut conn, id, None);
-                    return;
+                    break;
                 }
-                if bounds != last {
-                    send_rect(&mut conn, id, bounds);
-                    last = bounds;
+                if state != last {
+                    send_rect(&mut conn, id, state);
+                    last = state;
                 }
-                std::thread::sleep(POLL);
+                match rx.recv_timeout(POLL) {
+                    Ok(Command::Focus) => activate(hwnd),
+                    Ok(Command::Resize(width, height)) => place(hwnd, Some((width, height))),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            if !was_topmost {
+                set_topmost(hwnd, false);
             }
         });
-        Self(stop)
+        Self(tx)
+    }
+
+    // Sending fails once the window is gone, which the peer has been told.
+    pub fn focus(&self) {
+        self.0.send(Command::Focus).ok();
+    }
+
+    pub fn resize(&self, width: i32, height: i32) {
+        self.0.send(Command::Resize(width, height)).ok();
     }
 }
 
@@ -83,16 +116,19 @@ fn send(conn: &mut ConnInner, misc: Misc) {
     conn.send(Arc::new(msg));
 }
 
-fn send_rect(conn: &mut ConnInner, id: u64, bounds: Option<(i32, i32, i32, i32)>) {
-    let (x, y, width, height) = bounds.unwrap_or_default();
+fn send_rect(conn: &mut ConnInner, id: u64, state: Option<State>) {
+    let gone = state.is_none();
+    let state = state.unwrap_or_default();
     let mut misc = Misc::new();
     misc.set_window_rect(WindowRect {
         id,
-        x,
-        y,
-        width,
-        height,
-        gone: bounds.is_none(),
+        x: state.x,
+        y: state.y,
+        width: state.width,
+        height: state.height,
+        gone,
+        minimized: state.minimized,
+        caption: state.caption,
         ..Default::default()
     });
     send(conn, misc);
@@ -139,23 +175,162 @@ unsafe fn is_cloaked(hwnd: HWND) -> bool {
         && cloaked != 0
 }
 
-/// Visible frame in physical pixels, without the invisible resize borders.
-fn bounds(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
+fn state(hwnd: HWND) -> Option<State> {
     unsafe {
-        if IsWindow(hwnd) == FALSE || IsWindowVisible(hwnd) == FALSE || IsIconic(hwnd) != FALSE {
+        if IsWindow(hwnd) == FALSE || IsWindowVisible(hwnd) == FALSE {
             return None;
         }
-        let mut r: RECT = zeroed();
-        let hr = DwmGetWindowAttribute(
+        if IsIconic(hwnd) != FALSE {
+            return Some(State {
+                minimized: true,
+                ..Default::default()
+            });
+        }
+        let r = frame(hwnd)?;
+        Some(State {
+            x: r.left,
+            y: r.top,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+            minimized: false,
+            caption: on_caption(hwnd),
+        })
+    }
+}
+
+/// Visible frame in physical pixels, without the invisible resize borders.
+unsafe fn frame(hwnd: HWND) -> Option<RECT> {
+    let mut r: RECT = zeroed();
+    let hr = DwmGetWindowAttribute(
+        hwnd,
+        EXTENDED_FRAME_BOUNDS,
+        &mut r as *mut _ as _,
+        size_of::<RECT>() as _,
+    );
+    if hr != 0 && GetWindowRect(hwnd, &mut r) == FALSE {
+        return None;
+    }
+    Some(r)
+}
+
+/// Whether dragging from the cursor position would move the window.
+unsafe fn on_caption(hwnd: HWND) -> bool {
+    let mut p: POINT = zeroed();
+    if GetCursorPos(&mut p) == FALSE {
+        return false;
+    }
+    let pos = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as i32 as LPARAM;
+    let mut target = WindowFromPoint(p);
+    while !target.is_null() && GetAncestor(target, GA_ROOT) == hwnd {
+        let mut hit = 0;
+        if SendMessageTimeoutW(
+            target,
+            WM_NCHITTEST,
+            0,
+            pos,
+            SMTO_ABORTIFHUNG,
+            HIT_TEST_TIMEOUT_MS,
+            &mut hit,
+        ) == 0
+        {
+            return false;
+        }
+        match hit as LRESULT {
+            HTCAPTION => return true,
+            // Custom title bars are often a child that defers to its parent.
+            HTTRANSPARENT => target = GetAncestor(target, GA_PARENT),
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Resizes the window if asked to, and keeps it inside the work area, as only
+/// what is on screen can be shown.
+fn place(hwnd: HWND, size: Option<(i32, i32)>) {
+    unsafe {
+        if IsIconic(hwnd) != FALSE {
+            return;
+        }
+        let Some(mut r) = frame(hwnd) else {
+            return;
+        };
+        let same_size = match size {
+            // The peer rounds its own size.
+            Some((width, height)) => {
+                (r.right - r.left).abs_diff(width) <= 2 && (r.bottom - r.top).abs_diff(height) <= 2
+            }
+            None => true,
+        };
+        if IsZoomed(hwnd) != FALSE {
+            if same_size {
+                return;
+            }
+            ShowWindow(hwnd, SW_RESTORE);
+            match frame(hwnd) {
+                Some(restored) => r = restored,
+                None => return,
+            }
+        }
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as _;
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        let mut outer: RECT = zeroed();
+        if GetMonitorInfoW(monitor, &mut info) == FALSE || GetWindowRect(hwnd, &mut outer) == FALSE
+        {
+            return;
+        }
+        let work = info.rcWork;
+        let (width, height) = match size {
+            Some(size) if !same_size => size,
+            _ => (r.right - r.left, r.bottom - r.top),
+        };
+        let width = width.max(1).min(work.right - work.left);
+        let height = height.max(1).min(work.bottom - work.top);
+        let x = r.left.min(work.right - width).max(work.left);
+        let y = r.top.min(work.bottom - height).max(work.top);
+        if (x, y, width, height) == (r.left, r.top, r.right - r.left, r.bottom - r.top) {
+            return;
+        }
+        if SetWindowPos(
             hwnd,
-            EXTENDED_FRAME_BOUNDS,
-            &mut r as *mut _ as _,
-            size_of::<RECT>() as _,
-        );
-        if hr != 0 && GetWindowRect(hwnd, &mut r) == FALSE {
-            return None;
+            null_mut(),
+            x - (r.left - outer.left),
+            y - (r.top - outer.top),
+            width + (r.left - outer.left) + (outer.right - r.right),
+            height + (r.top - outer.top) + (outer.bottom - r.bottom),
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+        ) == FALSE
+        {
+            hbb_common::throttled_log!(
+                LOG_INTERVAL,
+                warn,
+                "Window view: failed to resize the window"
+            );
         }
-        Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+}
+
+fn is_topmost(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+}
+
+fn set_topmost(hwnd: HWND, on: bool) {
+    let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+    unsafe {
+        if SetWindowPos(
+            hwnd,
+            after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+        ) == FALSE
+            && on
+        {
+            log::warn!("Window view: failed to keep the window above the others");
+        }
     }
 }
 
@@ -164,6 +339,11 @@ fn activate(hwnd: HWND) {
         if IsIconic(hwnd) != FALSE {
             ShowWindow(hwnd, SW_RESTORE);
         }
+        // A modal dialog disables its owner, which could then not take the keyboard.
+        let hwnd = GetLastActivePopup(hwnd);
+        if GetForegroundWindow() == hwnd {
+            return;
+        }
         // Windows only lets the foreground thread hand over the foreground.
         let current = GetCurrentThreadId();
         let front = GetWindowThreadProcessId(GetForegroundWindow(), null_mut());
@@ -171,7 +351,11 @@ fn activate(hwnd: HWND) {
             front != 0 && front != current && AttachThreadInput(current, front, TRUE) != FALSE;
         BringWindowToTop(hwnd);
         if SetForegroundWindow(hwnd) == FALSE {
-            log::warn!("Window view: Windows refused to bring the window to the front");
+            hbb_common::throttled_log!(
+                LOG_INTERVAL,
+                warn,
+                "Window view: Windows refused to bring the window to the front"
+            );
         }
         if attached {
             AttachThreadInput(current, front, FALSE);

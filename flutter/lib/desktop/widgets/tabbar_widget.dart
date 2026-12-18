@@ -406,6 +406,8 @@ class _DesktopTabState extends State<DesktopTab>
   }
 
   _saveFrame({bool? flush}) async {
+    // This frame belongs to the remote window, not to the session.
+    if (stateGlobal.bareWindow.isTrue) return;
     try {
       if (tabType == DesktopTabType.main) {
         await saveWindowPosition(WindowType.Main, flush: flush);

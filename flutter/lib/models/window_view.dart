@@ -50,10 +50,19 @@ int? displayOf(Rect window, List<Rect> displays) {
   return best;
 }
 
-/// Logical size showing [remote] pixels 1:1, reduced to fit [canvas].
-Size fitLocalSize(Size remote, Size canvas, double dpr) {
-  final w = remote.width / dpr;
-  final h = remote.height / dpr;
-  final s = min(1.0, min(canvas.width / w, canvas.height / h));
-  return Size(w * s, h * s);
+/// Local [frame] changed so that its [canvas] shows [remote] 1:1, as far as
+/// [screen] allows. All in the same unit.
+Rect fitFrame(Rect frame, Size canvas, Size remote, Rect? screen,
+    {double minSide = 0}) {
+  var w = max(minSide, frame.width - canvas.width + remote.width);
+  var h = max(minSide, frame.height - canvas.height + remote.height);
+  var x = frame.left;
+  var y = frame.top;
+  if (screen != null) {
+    w = min(w, screen.width);
+    h = min(h, screen.height);
+    x = max(screen.left, min(x, screen.right - w));
+    y = max(screen.top, min(y, screen.bottom - h));
+  }
+  return Rect.fromLTWH(x, y, w, h);
 }

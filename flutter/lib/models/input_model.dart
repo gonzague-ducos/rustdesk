@@ -10,6 +10,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_hbb/main.dart';
+import 'package:flutter_hbb/native/win32.dart'
+    if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 
@@ -449,6 +451,10 @@ class InputModel {
   final isPhysicalMouse = false.obs;
   int _lastButtons = 0;
   bool get hasPressedButtons => _lastButtons != 0;
+
+  // Press on the remote title bar, kept until it proves to be a click or a drag.
+  PointerDownEvent? _captionDown;
+  bool _movingLocalWindow = false;
   Offset lastMousePos = Offset.zero;
   int _lastWheelTsUs = 0;
 
@@ -1511,8 +1517,23 @@ class InputModel {
     return dt >= 0 && dt < kTouchAfterMouseWindowMs;
   }
 
+  Future<void> _moveLocalWindow() async {
+    _captionDown = null;
+    _movingLocalWindow = true;
+    // On Windows, this returns once the window has been dropped.
+    await WindowController.fromWindowId(stateGlobal.windowId).startDragging();
+    if (isWindows) releaseFlutterLeftButton();
+  }
+
   void onPointDownImage(PointerDownEvent e) {
     debugPrint("onPointDownImage ${e.kind}");
+    _movingLocalWindow = false;
+    if (e.kind == ui.PointerDeviceKind.mouse &&
+        e.buttons == kPrimaryMouseButton &&
+        parent.target?.ffiModel.isOnWindowCaption == true) {
+      _captionDown = e;
+      return;
+    }
     _stopFling = true;
     if (isDesktop) _queryOtherWindowCoords = true;
     _remoteWindowCoords = [];
@@ -1557,6 +1578,17 @@ class InputModel {
   }
 
   void onPointUpImage(PointerUpEvent e) {
+    if (_movingLocalWindow) {
+      _movingLocalWindow = false;
+      return;
+    }
+    final captionDown = _captionDown;
+    if (captionDown != null) {
+      _captionDown = null;
+      isPhysicalMouse.value = true;
+      handleMouse(_getMouseEvent(captionDown, _kMouseEventDown),
+          _pointerPositionForRemoteCanvas(captionDown));
+    }
     // After this handler: the release itself still uses the frozen crop.
     // Some platforms report a release with its button still set, so rely on the
     // state the handler leaves.
@@ -1586,6 +1618,12 @@ class InputModel {
   }
 
   void onPointMoveImage(PointerMoveEvent e) {
+    if (_movingLocalWindow) return;
+    final captionDown = _captionDown;
+    if (captionDown != null) {
+      if ((e.position - captionDown.position).distance > 4) _moveLocalWindow();
+      return;
+    }
     if (isViewOnly && !showMyCursor) return;
     if (isViewCamera) return;
     if (e.kind != ui.PointerDeviceKind.mouse) return;

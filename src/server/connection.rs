@@ -1972,7 +1972,7 @@ impl Connection {
                 "is_installed".into(),
                 json!(crate::platform::is_installed()),
             );
-            platform_additions.insert("support_window_view".into(), json!(true));
+            platform_additions.insert("support_window_view".into(), json!(2));
             if crate::platform::is_installed() {
                 platform_additions.extend(virtual_display_manager::get_platform_additions());
             }
@@ -4022,6 +4022,16 @@ impl Connection {
                                     id,
                                     self.inner.clone(),
                                 ));
+                            }
+                            Some(Union::Focus(_)) if allowed => {
+                                if let Some(view) = &self.window_view {
+                                    view.focus();
+                                }
+                            }
+                            Some(Union::Resize(size)) if allowed => {
+                                if let Some(view) = &self.window_view {
+                                    view.resize(size.width, size.height);
+                                }
                             }
                             Some(Union::Stop(_)) => self.window_view = None,
                             _ => {}

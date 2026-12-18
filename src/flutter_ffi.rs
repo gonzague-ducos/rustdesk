@@ -384,15 +384,30 @@ pub fn session_toggle_privacy_mode(session_id: SessionID, impl_key: String, on: 
     }
 }
 
-pub fn session_window_view(session_id: SessionID, action: String, window_id: String) {
-    use base::message_proto::window_view_action::Union;
+pub fn session_window_view(session_id: SessionID, action: String, arg: String) {
+    use base::message_proto::{window_view_action::Union, WindowSize};
     let action = match action.as_str() {
         "list" => Union::List(true),
         "stop" => Union::Stop(true),
-        "select" => match window_id.parse() {
+        "focus" => Union::Focus(true),
+        "resize" => match arg
+            .split_once('x')
+            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        {
+            Some((width, height)) => Union::Resize(WindowSize {
+                width,
+                height,
+                ..Default::default()
+            }),
+            None => {
+                log::error!("Invalid window size {arg}");
+                return;
+            }
+        },
+        "select" => match arg.parse() {
             Ok(id) => Union::Select(id),
             Err(e) => {
-                log::error!("Invalid window id {window_id}: {e}");
+                log::error!("Invalid window id {arg}: {e}");
                 return;
             }
         },
