@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/models/window_view.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
@@ -834,6 +836,8 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     }));
 
     toolbarItems
+        .add(_WindowMenu(ffi: widget.ffi, setFullscreen: _setFullscreen));
+    toolbarItems
         .add(_ControlMenu(id: widget.id, ffi: widget.ffi, state: widget.state));
     toolbarItems.add(_DisplayMenu(
       id: widget.id,
@@ -1295,6 +1299,97 @@ class _MonitorMenu extends StatelessWidget {
         openMonitorInTheSameTab(i, ffi, pi, updateCursorPos: !isMulti);
       }
     }
+  }
+}
+
+class _WindowMenu extends StatelessWidget {
+  final FFI ffi;
+  final Function(bool) setFullscreen;
+  const _WindowMenu({Key? key, required this.ffi, required this.setFullscreen})
+      : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final ffiModel = Provider.of<FfiModel>(context);
+    final supported = isDesktop &&
+        ffi.connType == ConnType.defaultConn &&
+        ffiModel.keyboard &&
+        !ffiModel.viewOnly &&
+        ffiModel.pi.platformAdditions[kPlatformAdditionsSupportWindowView] ==
+            true;
+    if (!supported) return Offstage();
+    return _IconSubmenuButton(
+      tooltip: 'Window',
+      icon: const Icon(Icons.web_asset, color: Colors.white, size: 20),
+      color: ffiModel.windowView == null
+          ? _ToolbarTheme.inactiveColor
+          : _ToolbarTheme.blueColor,
+      hoverColor: ffiModel.windowView == null
+          ? _ToolbarTheme.hoverInactiveColor
+          : _ToolbarTheme.hoverBlueColor,
+      ffi: ffi,
+      onOpen: ffiModel.requestWindowList,
+      menuChildrenGetter: (_) => [
+        if (ffiModel.windowView != null) ...[
+          MenuButton(
+              child: Text(translate('Entire screen')),
+              onPressed: () => ffiModel.leaveWindowView(),
+              ffi: ffi),
+          Divider(),
+        ],
+        Obx(() => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final w in ffiModel.remoteWindows)
+                  MenuButton(
+                      child: SizedBox(
+                          width: 320,
+                          child: Text(w.title,
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      onPressed: () => _select(w),
+                      ffi: ffi),
+              ],
+            )),
+      ],
+    );
+  }
+
+  Future<void> _select(RemoteWindow window) async {
+    if (!await ffi.ffiModel.selectWindow(window)) return;
+    try {
+      await _fitLocalWindow();
+    } catch (e) {
+      // The session window may have been closed meanwhile.
+      debugPrint('Failed to fit the window view: $e');
+    }
+  }
+
+  Future<void> _fitLocalWindow() async {
+    final wc = WindowController.fromWindowId(stateGlobal.windowId);
+    if (stateGlobal.fullscreen.isTrue) {
+      setFullscreen(false);
+      // Wait for the native fullscreen exit to update the window frame.
+      await Future.delayed(const Duration(milliseconds: 700));
+    }
+    if (await wc.isMaximized()) {
+      await wc.unmaximize();
+      stateGlobal.setMaximized(false);
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+    final remote = ffi.ffiModel.rect?.size;
+    final canvas = ffi.canvasModel.getSize();
+    if (remote == null || remote.isEmpty || canvas.isEmpty) return;
+    final dpr = ffi.canvasModel.devicePixelRatio;
+    final target = fitLocalSize(remote, canvas, dpr);
+    // Native frames are in physical pixels on Windows, logical elsewhere.
+    final unit = isWindows ? dpr : 1.0;
+    final frame = await wc.getFrame();
+    // Keep room for the toolbar.
+    await wc.setFrame(Rect.fromLTWH(
+        frame.left,
+        frame.top,
+        max(300 * unit, frame.width + (target.width - canvas.width) * unit),
+        max(300 * unit, frame.height + (target.height - canvas.height) * unit)));
   }
 }
 
@@ -3085,6 +3180,7 @@ class _IconSubmenuButton extends StatefulWidget {
   final MenuStyle? menuStyle;
   final FFI? ffi;
   final double? width;
+  final VoidCallback? onOpen;
 
   _IconSubmenuButton({
     Key? key,
@@ -3097,6 +3193,7 @@ class _IconSubmenuButton extends StatefulWidget {
     this.ffi,
     this.menuStyle,
     this.width,
+    this.onOpen,
   }) : super(key: key);
 
   @override
@@ -3125,6 +3222,7 @@ class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
         width: widget.width ?? _ToolbarTheme.buttonSize,
         height: _ToolbarTheme.buttonSize,
         child: SubmenuButton(
+            onOpen: widget.onOpen,
             menuStyle:
                 widget.menuStyle ?? _ToolbarTheme.defaultMenuStyle(context),
             style: _ToolbarTheme.defaultMenuButtonStyle,
