@@ -1,6 +1,10 @@
 # Mode Unity : conception
 
-Statut : conception validée par gducos le 2026-12-18. Rien n'est codé ; le code attend les essais de l'étape 0.
+Statut : **principe à revoir**, constat du 2026-12-19. L'étape 0 a échoué : laptop-5 est un PC ARM64.
+
+- Le pilote Amyuni livré n'existe que pour x86 et x64 (`setupapi.dev.log` : `0xe0000228`, aucun pilote compatible).
+- Le seul pilote libre trouvé pour ARM64, [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), est refusé par Windows 11 ARM sans désactiver des protections (tickets 465 et 483, encore reproduit le 2026-12-10 avec la version 26.12.3). Écarté.
+- Les écrans virtuels restent valables pour un PC distant x64. Pour laptop-5, il faut capturer chaque fenêtre ; conception à écrire. Le protocole, le suivi de plusieurs fenêtres et les fenêtres locales de la branche `feat/mode-unity` sont réutilisables.
 
 S'appuie sur la fenêtre sans habillage de [`2026-12-18-fenetre-isolee-design.md`](2026-12-18-fenetre-isolee-design.md), section « Version 2 ».
 
