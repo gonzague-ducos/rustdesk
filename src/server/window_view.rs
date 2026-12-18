@@ -36,10 +36,12 @@ struct State {
     height: i32,
     minimized: bool,
     caption: bool,
+    own_display: bool,
 }
 
 enum Command {
     Focus,
+    Report,
     Resize(i32, i32),
 }
 
@@ -53,36 +55,56 @@ impl WindowView {
             crate::platform::try_change_desktop();
             // The id comes from the peer: only accept one we would list.
             if !list().iter().any(|w| w.id == id) {
-                send_rect(&mut conn, id, None);
+                send_rect(&mut conn, id, None, "");
                 return;
             }
             let hwnd = id as usize as HWND;
+            let slot = if super::window_display::is_supported() {
+                match super::window_display::acquire() {
+                    Ok(slot) => Some(slot),
+                    Err(e) => {
+                        log::error!("Window view: no virtual display: {e}");
+                        send_rect(&mut conn, id, None, "window-view-no-display");
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
+            let home = slot.as_ref().and_then(|slot| move_to(hwnd, slot));
             activate(hwnd);
             place(hwnd, None);
-            let was_topmost = is_topmost(hwnd);
-            if !was_topmost {
+            // Alone on its display, it has nothing to stay above of.
+            let set_top = slot.is_none() && !is_topmost(hwnd);
+            if set_top {
                 set_topmost(hwnd, true);
             }
             let mut last = None;
             loop {
-                let state = state(hwnd);
+                let state = state(hwnd, slot.is_some());
                 if state.is_none() {
-                    send_rect(&mut conn, id, None);
+                    send_rect(&mut conn, id, None, "");
                     break;
                 }
                 if state != last {
-                    send_rect(&mut conn, id, state);
+                    send_rect(&mut conn, id, state, "");
                     last = state;
                 }
                 match rx.recv_timeout(POLL) {
                     Ok(Command::Focus) => activate(hwnd),
                     Ok(Command::Resize(width, height)) => place(hwnd, Some((width, height))),
+                    Ok(Command::Report) => last = None,
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
             }
-            if !was_topmost {
+            if set_top {
                 set_topmost(hwnd, false);
+            }
+            if let Some(home) = home {
+                unsafe {
+                    SetWindowPlacement(hwnd, &home);
+                }
             }
         });
         Self(tx)
@@ -91,6 +113,11 @@ impl WindowView {
     // Sending fails once the window is gone, which the peer has been told.
     pub fn focus(&self) {
         self.0.send(Command::Focus).ok();
+    }
+
+    /// Has the position sent again. False once the window is no longer tracked.
+    pub fn report(&self) -> bool {
+        self.0.send(Command::Report).is_ok()
     }
 
     pub fn resize(&self, width: i32, height: i32) {
@@ -116,7 +143,7 @@ fn send(conn: &mut ConnInner, misc: Misc) {
     conn.send(Arc::new(msg));
 }
 
-fn send_rect(conn: &mut ConnInner, id: u64, state: Option<State>) {
+fn send_rect(conn: &mut ConnInner, id: u64, state: Option<State>, error: &str) {
     let gone = state.is_none();
     let state = state.unwrap_or_default();
     let mut misc = Misc::new();
@@ -129,6 +156,8 @@ fn send_rect(conn: &mut ConnInner, id: u64, state: Option<State>) {
         gone,
         minimized: state.minimized,
         caption: state.caption,
+        own_display: state.own_display,
+        error: error.to_owned(),
         ..Default::default()
     });
     send(conn, misc);
@@ -175,7 +204,7 @@ unsafe fn is_cloaked(hwnd: HWND) -> bool {
         && cloaked != 0
 }
 
-fn state(hwnd: HWND) -> Option<State> {
+fn state(hwnd: HWND, own_display: bool) -> Option<State> {
     unsafe {
         if IsWindow(hwnd) == FALSE || IsWindowVisible(hwnd) == FALSE {
             return None;
@@ -183,6 +212,7 @@ fn state(hwnd: HWND) -> Option<State> {
         if IsIconic(hwnd) != FALSE {
             return Some(State {
                 minimized: true,
+                own_display,
                 ..Default::default()
             });
         }
@@ -194,6 +224,7 @@ fn state(hwnd: HWND) -> Option<State> {
             height: r.bottom - r.top,
             minimized: false,
             caption: on_caption(hwnd),
+            own_display,
         })
     }
 }
@@ -243,6 +274,36 @@ unsafe fn on_caption(hwnd: HWND) -> bool {
         }
     }
     false
+}
+
+/// Returns where the window was, to put it back.
+fn move_to(hwnd: HWND, slot: &super::window_display::Slot) -> Option<WINDOWPLACEMENT> {
+    let work = slot.work_area()?;
+    unsafe {
+        let mut home: WINDOWPLACEMENT = zeroed();
+        home.length = size_of::<WINDOWPLACEMENT>() as _;
+        if GetWindowPlacement(hwnd, &mut home) == FALSE {
+            return None;
+        }
+        // A maximized window would snap back to its own display.
+        if IsZoomed(hwnd) != FALSE || IsIconic(hwnd) != FALSE {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        let r = frame(hwnd)?;
+        if SetWindowPos(
+            hwnd,
+            null_mut(),
+            work.left,
+            work.top,
+            (r.right - r.left).min(work.right - work.left),
+            (r.bottom - r.top).min(work.bottom - work.top),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        ) == FALSE
+        {
+            log::error!("Window view: failed to move the window to its display");
+        }
+        Some(home)
+    }
 }
 
 /// Resizes the window if asked to, and keeps it inside the work area, as only

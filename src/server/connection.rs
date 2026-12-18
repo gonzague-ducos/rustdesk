@@ -366,7 +366,7 @@ pub struct Connection {
     view_camera: bool,
     terminal: bool,
     #[cfg(windows)]
-    window_view: Option<super::window_view::WindowView>,
+    window_views: HashMap<u64, super::window_view::WindowView>,
     port_forward_socket: Option<Framed<TcpStream, BytesCodec>>,
     port_forward_mux: Option<super::port_forward_mux::PortForwardMux>,
     port_forward_address: String,
@@ -584,7 +584,7 @@ impl Connection {
             view_camera: false,
             terminal: false,
             #[cfg(windows)]
-            window_view: None,
+            window_views: Default::default(),
             port_forward_socket: None,
             port_forward_mux: None,
             port_forward_address: "".to_owned(),
@@ -1972,7 +1972,7 @@ impl Connection {
                 "is_installed".into(),
                 json!(crate::platform::is_installed()),
             );
-            platform_additions.insert("support_window_view".into(), json!(2));
+            platform_additions.insert("support_window_view".into(), json!(3));
             if crate::platform::is_installed() {
                 platform_additions.extend(virtual_display_manager::get_platform_additions());
             }
@@ -4015,25 +4015,27 @@ impl Connection {
                                 super::window_view::send_list(self.inner.clone());
                             }
                             Some(Union::Select(id)) if allowed => {
-                                // Stop the previous one first, so its last position is not
-                                // sent after the new window's.
-                                self.window_view = None;
-                                self.window_view = Some(super::window_view::WindowView::start(
-                                    id,
-                                    self.inner.clone(),
-                                ));
+                                if !self.window_views.get(&id).map_or(false, |v| v.report()) {
+                                    let view = super::window_view::WindowView::start(
+                                        id,
+                                        self.inner.clone(),
+                                    );
+                                    self.window_views.insert(id, view);
+                                }
                             }
-                            Some(Union::Focus(_)) if allowed => {
-                                if let Some(view) = &self.window_view {
+                            Some(Union::Focus(id)) if allowed => {
+                                if let Some(view) = self.window_views.get(&id) {
                                     view.focus();
                                 }
                             }
                             Some(Union::Resize(size)) if allowed => {
-                                if let Some(view) = &self.window_view {
+                                if let Some(view) = self.window_views.get(&size.id) {
                                     view.resize(size.width, size.height);
                                 }
                             }
-                            Some(Union::Stop(_)) => self.window_view = None,
+                            Some(Union::Stop(id)) => {
+                                self.window_views.remove(&id);
+                            }
                             _ => {}
                         }
                     }
@@ -5272,6 +5274,8 @@ impl Connection {
             return;
         }
         self.closed = true;
+        #[cfg(windows)]
+        self.window_views.clear();
         // If voice A,B -> C, and A,B has voice call
         // B disconnects, C will reset the voice call input.
         //

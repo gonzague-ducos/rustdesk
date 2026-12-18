@@ -386,35 +386,25 @@ pub fn session_toggle_privacy_mode(session_id: SessionID, impl_key: String, on: 
 
 pub fn session_window_view(session_id: SessionID, action: String, arg: String) {
     use base::message_proto::{window_view_action::Union, WindowSize};
-    let action = match action.as_str() {
-        "list" => Union::List(true),
-        "stop" => Union::Stop(true),
-        "focus" => Union::Focus(true),
-        "resize" => match arg
-            .split_once('x')
-            .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
-        {
-            Some((width, height)) => Union::Resize(WindowSize {
-                width,
-                height,
+    let parsed = match action.as_str() {
+        "list" => Some(Union::List(true)),
+        "select" => arg.parse().ok().map(Union::Select),
+        "stop" => arg.parse().ok().map(Union::Stop),
+        "focus" => arg.parse().ok().map(Union::Focus),
+        "resize" => arg.split_once(':').and_then(|(id, size)| {
+            let (width, height) = size.split_once('x')?;
+            Some(Union::Resize(WindowSize {
+                id: id.parse().ok()?,
+                width: width.parse().ok()?,
+                height: height.parse().ok()?,
                 ..Default::default()
-            }),
-            None => {
-                log::error!("Invalid window size {arg}");
-                return;
-            }
-        },
-        "select" => match arg.parse() {
-            Ok(id) => Union::Select(id),
-            Err(e) => {
-                log::error!("Invalid window id {arg}: {e}");
-                return;
-            }
-        },
-        _ => {
-            log::error!("Unknown window view action {action}");
-            return;
-        }
+            }))
+        }),
+        _ => None,
+    };
+    let Some(action) = parsed else {
+        log::error!("Invalid window view action {action} {arg}");
+        return;
     };
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.window_view_action(action);

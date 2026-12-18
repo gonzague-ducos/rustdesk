@@ -844,19 +844,24 @@ message WindowRect {
   bool minimized = 7;
   // The cursor is over the title bar.
   bool caption = 8;
+  // Alone on a virtual display.
+  bool own_display = 9;
+  // Why the window could not be isolated; set along with gone.
+  string error = 10;
 }
 
 message WindowSize {
   int32 width = 1;
   int32 height = 2;
+  uint64 id = 3;
 }
 
 message WindowViewAction {
   oneof union {
     bool list = 1;
     uint64 select = 2;
-    bool stop = 3;
-    bool focus = 4;
+    uint64 stop = 3;
+    uint64 focus = 4;
     WindowSize resize = 5;
   }
 }

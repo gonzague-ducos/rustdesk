@@ -75,6 +75,10 @@ pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
 #[cfg(windows)]
+mod window_display;
+#[cfg(windows)]
+mod window_slots;
+#[cfg(windows)]
 mod window_view;
 mod service;
 mod video_qos;
