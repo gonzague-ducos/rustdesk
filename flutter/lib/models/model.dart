@@ -1891,6 +1891,8 @@ class FfiModel with ChangeNotifier {
 
   handleFollowCurrentDisplay(
       Map<String, dynamic> evt, SessionID sessionId, String peerId) async {
+    // The view follows its window, not the cursor.
+    if (_windowView != null) return;
     if (evt['display_idx'] != null) {
       if (pi.currentDisplay == kAllDisplayValue) {
         return;

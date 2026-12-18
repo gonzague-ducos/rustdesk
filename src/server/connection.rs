@@ -4015,6 +4015,9 @@ impl Connection {
                                 super::window_view::send_list(self.inner.clone());
                             }
                             Some(Union::Select(id)) if allowed => {
+                                // Stop the previous one first, so its last position is not
+                                // sent after the new window's.
+                                self.window_view = None;
                                 self.window_view = Some(super::window_view::WindowView::start(
                                     id,
                                     self.inner.clone(),

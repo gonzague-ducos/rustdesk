@@ -18,6 +18,16 @@
 - Branche `feat/fenetre-isolee`, issue de `gd-remote`.
 - Fin de message de commit : `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
+## Écarts constatés au codage
+
+Le code de la branche fait foi sur ces points :
+
+- Titre d'onglet : `windowViewTitles` (`shared_state.dart`) et le `labelGetter` de `remote_tab_page.dart` remplacent `PeerStringOption` `tabLabel`, jamais initialisé par l'application.
+- `_dropWindowView()` regroupe la remise à zéro à la reconnexion et à la fermeture.
+- Le cadre figé est relâché selon l'état des boutons après traitement, pas selon l'événement brut.
+- Le suivi d'écran du curseur est ignoré tant qu'une fenêtre est isolée.
+- L'ancien suivi est arrêté avant de démarrer le nouveau.
+
 ---
 
 ### Task 1: Calculs purs et CI légère

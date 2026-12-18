@@ -1558,9 +1558,11 @@ class InputModel {
 
   void onPointUpImage(PointerUpEvent e) {
     // After this handler: the release itself still uses the frozen crop.
-    if (e.buttons == 0) {
-      Future.microtask(() => parent.target?.ffiModel.flushWindowRect());
-    }
+    // Some platforms report a release with its button still set, so rely on the
+    // state the handler leaves.
+    Future.microtask(() {
+      if (!hasPressedButtons) parent.target?.ffiModel.flushWindowRect();
+    });
     if (isDesktop) _queryOtherWindowCoords = false;
     if (isViewOnly && !showMyCursor) return;
     if (isViewCamera) return;
