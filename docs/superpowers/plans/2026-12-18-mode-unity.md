@@ -1,5 +1,7 @@
 # Mode Unity (étapes 1 et 2) Implementation Plan
 
+> **Abandonné le 2026-12-19** : reposait sur des écrans virtuels, impossibles sur un PC ARM64. Voir la conception à jour.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ouvrir jusqu'à quatre applis du PC distant Windows en même temps, chacune sur son écran virtuel et dans sa propre fenêtre locale sans habillage.

@@ -1256,25 +1256,6 @@ class _ImagePaintState extends State<ImagePaint> {
     return scale / displays.first.scale;
   }
 
-  Widget _clipToWindow(Widget child, Offset offset, double s) {
-    final ffiModel = widget.ffi.ffiModel;
-    final rect = ffiModel.rect;
-    if (ffiModel.windowView?.rect == null || rect == null) return child;
-    return ClipRect(
-        clipper: _WindowViewClipper(offset & (rect.size * s)), child: child);
-  }
-
-  /// Where the display image starts, relative to the shown rect.
-  Offset _imageOrigin() {
-    final ffiModel = widget.ffi.ffiModel;
-    final rect = ffiModel.rect;
-    final display = ffiModel.displaysRect();
-    if (ffiModel.windowView?.rect == null || rect == null || display == null) {
-      return Offset.zero;
-    }
-    return display.topLeft - rect.topLeft;
-  }
-
   Widget _buildScrollbarNonTextureRender(
       ImageModel m, Size imageSize, double s) {
     double sizeScale = s;
@@ -1284,15 +1265,10 @@ class _ImagePaintState extends State<ImagePaint> {
         sizeScale = s / displays[0].scale;
       }
     }
-    final origin = _imageOrigin();
-    return _clipToWindow(
-        CustomPaint(
-          size: imageSize,
-          painter: ImagePainter(
-              image: m.image, x: origin.dx, y: origin.dy, scale: sizeScale),
-        ),
-        Offset.zero,
-        s);
+    return CustomPaint(
+      size: imageSize,
+      painter: ImagePainter(image: m.image, x: 0, y: 0, scale: sizeScale),
+    );
   }
 
   Widget _buildScrollAutoNonTextureRender(
@@ -1304,18 +1280,14 @@ class _ImagePaintState extends State<ImagePaint> {
         sizeScale = s / displays[0].scale;
       }
     }
-    final origin = _imageOrigin();
-    return _clipToWindow(
-        CustomPaint(
-          size: Size(c.size.width, c.size.height),
-          painter: ImagePainter(
-              image: m.image,
-              x: c.x / sizeScale + origin.dx,
-              y: c.y / sizeScale + origin.dy,
-              scale: sizeScale),
-        ),
-        Offset(c.x, c.y),
-        s);
+    return CustomPaint(
+      size: Size(c.size.width, c.size.height),
+      painter: ImagePainter(
+          image: m.image,
+          x: c.x / sizeScale,
+          y: c.y / sizeScale,
+          scale: sizeScale),
+    );
   }
 
   Widget _BuildPaintTextureRender(
@@ -1351,14 +1323,11 @@ class _ImagePaintState extends State<ImagePaint> {
         ));
       }
     }
-    return _clipToWindow(
-        SizedBox(
-          width: size.width,
-          height: size.height,
-          child: Stack(children: children),
-        ),
-        offset,
-        s);
+    return SizedBox(
+      width: size.width,
+      height: size.height,
+      child: Stack(children: children),
+    );
   }
 
   Widget _trackCursorDisplay(Widget child, Display display) {
@@ -1541,14 +1510,4 @@ class CursorPaint extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Hides what surrounds the selected remote window.
-class _WindowViewClipper extends CustomClipper<Rect> {
-  final Rect rect;
-  const _WindowViewClipper(this.rect);
-  @override
-  Rect getClip(Size size) => rect;
-  @override
-  bool shouldReclip(_WindowViewClipper old) => old.rect != rect;
 }

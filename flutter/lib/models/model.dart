@@ -183,127 +183,162 @@ class FfiModel with ChangeNotifier {
   Rect? globalDisplaysRect() => _getDisplaysRect(_pi.displays, true);
   Rect? displaysRect() => _getDisplaysRect(_pi.getCurDisplays(), false);
 
-  // Single remote window shown instead of the whole display.
-  WindowView? _windowView;
-  Rect? _pendingWindowRect;
-  Completer<bool>? _windowViewReady;
-  Timer? _resizeRemoteTimer;
-  bool _onWindowCaption = false;
+  final remoteWindows = <RemoteWindow>[].obs;
+  RemoteWindow? _requestedWindow;
+  Timer? _windowRequestTimer;
 
-  /// The application this window was opened for.
+  /// The remote application this window was opened for.
   WindowView? appWindow;
   bool _appWindowShown = false;
-  // Kept out of the view, which would crop the session window to it.
-  Rect? _newAppRect;
-
-  final remoteWindows = <RemoteWindow>[].obs;
-  WindowView? get windowView => _windowView;
+  bool _onWindowCaption = false;
+  Rect? _pendingWindowRect;
+  Timer? _resizeRemoteTimer;
 
   /// Dragging from here should move the local window.
   bool get isOnWindowCaption =>
-      _onWindowCaption &&
-      _windowView?.rect != null &&
-      stateGlobal.bareWindow.isTrue;
+      _onWindowCaption && stateGlobal.bareWindow.isTrue;
 
-  Rect? _viewRect() {
-    final display = displaysRect();
-    final window = _windowView?.rect;
-    if (display == null || window == null) return display;
-    return cropToDisplay(window, display) ?? display;
-  }
+  void _windowAction(String action, [String arg = '']) =>
+      bind.sessionWindowView(sessionId: sessionId, action: action, arg: arg);
 
-  void requestWindowList() => bind.sessionWindowView(
-      sessionId: sessionId, action: 'list', arg: '');
+  void requestWindowList() => _windowAction('list');
 
-  /// True once the view is cropped to the window.
-  Future<bool> selectWindow(RemoteWindow window) {
-    if (_windowViewReady != null && _windowView != null) {
-      // Not shown yet: it would be left on its virtual display.
-      bind.sessionWindowView(
-          sessionId: sessionId, action: 'stop', arg: _windowView!.id);
-    }
-    _finishWindowSelection(false);
-    _newAppRect = null;
-    _pendingWindowRect = null;
-    _windowView = WindowView(window.id, window.title);
-    final ready = _windowViewReady = Completer<bool>();
-    bind.sessionWindowView(
-        sessionId: sessionId, action: 'select', arg: window.id);
-    // Plugging in a virtual display takes a while.
-    return ready.future.timeout(const Duration(seconds: 12), onTimeout: () {
-      if (identical(_windowViewReady, ready)) leaveWindowView(notice: true);
-      return false;
+  /// Opens [window] in a local window of its own, once the peer has answered.
+  void openRemoteWindow(RemoteWindow window) {
+    _cancelWindowRequest();
+    _requestedWindow = window;
+    _windowAction('select', window.id);
+    _windowRequestTimer = Timer(const Duration(seconds: 5), () {
+      _cancelWindowRequest();
+      showToast(translate('window-view-ended'));
     });
   }
 
-  void _finishWindowSelection(bool ok) {
-    final ready = _windowViewReady;
-    _windowViewReady = null;
-    if (ready != null && !ready.isCompleted) ready.complete(ok);
+  void _cancelWindowRequest() {
+    _windowRequestTimer?.cancel();
+    final window = _requestedWindow;
+    _requestedWindow = null;
+    if (window != null) _windowAction('stop', window.id);
   }
 
-  Future<void> leaveWindowView(
-      {bool tellPeer = true, bool notice = false}) async {
-    final view = _windowView;
-    if (view == null) return;
-    _windowView = null;
-    _pendingWindowRect = null;
-    _newAppRect = null;
-    _finishWindowSelection(false);
-    if (tellPeer) {
-      bind.sessionWindowView(
-          sessionId: sessionId, action: 'stop', arg: view.id);
+  void _handleRequestedWindow(Map<String, dynamic> evt) {
+    final window = _requestedWindow;
+    final ffi = parent.target;
+    if (window == null || ffi == null || evt['id'] != window.id) return;
+    if (evt['gone'] == 'true') {
+      _cancelWindowRequest();
+      final error = evt['error'] as String? ?? '';
+      showToast(translate(error.isEmpty ? 'window-view-ended' : error));
+      return;
     }
-    _resetWindowChrome();
-    if (notice) showToast(translate('window-view-ended'));
+    // It is being restored.
+    if (evt['minimized'] == 'true') return;
+    _windowRequestTimer?.cancel();
+    _requestedWindow = null;
+    final display = int.parse(evt['display']);
+    openMonitorInNewTabOrWindow(display, ffi.id, _pi,
+        appWindow:
+            WindowView(window.id, window.title, display, windowRectOf(evt)));
+  }
+
+  Future<void> handleWindowRect(Map<String, dynamic> evt) async {
+    final app = appWindow;
+    if (app == null) {
+      _handleRequestedWindow(evt);
+      return;
+    }
+    // Every local window of this peer gets the events of all the others.
+    if (evt['id'] != app.id) return;
+    if (evt['gone'] == 'true') {
+      closeConnection(id: parent.target?.id);
+      return;
+    }
+    if (evt['minimized'] == 'true') {
+      await WindowController.fromWindowId(stateGlobal.windowId).minimize();
+      return;
+    }
+    _onWindowCaption = evt['caption'] == 'true';
+    final rect = windowRectOf(evt);
+    if (rect == app.rect) {
+      _pendingWindowRect = null;
+      return;
+    }
+    if (parent.target?.inputModel.hasPressedButtons == true) {
+      // Moving the origin under a drag would feed back into the drag.
+      _pendingWindowRect = rect;
+      return;
+    }
+    await _applyWindowRect(app, rect);
+  }
+
+  Future<void> flushWindowRect() async {
+    final app = appWindow;
+    final rect = _pendingWindowRect;
+    _pendingWindowRect = null;
+    if (app != null && rect != null) await _applyWindowRect(app, rect);
+  }
+
+  Future<void> _applyWindowRect(WindowView app, Rect rect) async {
+    final resized = app.rect.size != rect.size;
+    app.rect = rect;
+    _pi.appDisplay = Display()
+      ..x = rect.left
+      ..y = rect.top
+      ..width = rect.width.toInt()
+      ..height = rect.height.toInt();
     await updateCurDisplay(sessionId);
-    await parent.target?.canvasModel.updateViewStyle();
     notifyListeners();
+    if (!resized) return;
+    // Frames of the new size may have been dropped until now.
+    bind.sessionRefresh(sessionId: sessionId, display: app.display);
+    // While the user is resizing the local window, the remote one follows it.
+    if (stateGlobal.bareWindow.isTrue && _resizeRemoteTimer?.isActive != true) {
+      await _fitLocalWindow();
+    }
   }
 
-  void _resetWindowChrome() {
-    _resizeRemoteTimer?.cancel();
-    _onWindowCaption = false;
-    _setWindowViewTitle(null);
-    stateGlobal.setBareWindow(false);
-  }
-
-  /// Makes the local window look like the remote one.
-  Future<void> enterBareWindow() async {
-    if (_windowView?.rect == null) return;
+  /// Turns this window into the application it was opened for.
+  Future<void> _showAppWindow(WindowView app) async {
+    _pi.currentDisplay = app.display;
+    await _applyWindowRect(app, app.rect);
+    _setWindowViewTitle(app.title);
+    final wc = WindowController.fromWindowId(stateGlobal.windowId);
+    if (stateGlobal.fullscreen.isTrue) {
+      stateGlobal.setFullscreen(false);
+      // Wait for the native fullscreen exit to update the window frame.
+      await Future.delayed(const Duration(milliseconds: 700));
+    }
+    if (await wc.isMaximized()) {
+      await wc.unmaximize();
+      stateGlobal.setMaximized(false);
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
     // Other tabs need the tab bar.
     if (RemoteCountState.find().value <= 1) stateGlobal.setBareWindow(true);
     await parent.target?.canvasModel.updateViewStyle();
     await _fitLocalWindow();
+    // Have the position sent again, it may have changed in the meantime.
+    _windowAction('select', app.id);
   }
 
   void focusRemoteWindow() {
-    final view = _windowView;
-    if (view?.rect == null || stateGlobal.bareWindow.isFalse) return;
-    bind.sessionWindowView(
-        sessionId: sessionId, action: 'focus', arg: view!.id);
+    final app = appWindow;
+    if (app != null) _windowAction('focus', app.id);
   }
 
   /// Gives the remote window the size of the local one.
   void resizeRemoteWindow() {
-    if (_windowView?.rect == null || stateGlobal.bareWindow.isFalse) return;
+    if (appWindow == null || stateGlobal.bareWindow.isFalse) return;
     _resizeRemoteTimer?.cancel();
     _resizeRemoteTimer = Timer(const Duration(milliseconds: 200), () async {
       final wc = WindowController.fromWindowId(stateGlobal.windowId);
       if (await wc.isMinimized()) return;
       final canvas = parent.target?.canvasModel.getSize();
-      final view = _windowView;
-      if (canvas == null ||
-          canvas.isEmpty ||
-          view?.rect == null ||
-          stateGlobal.bareWindow.isFalse) {
-        return;
-      }
+      final app = appWindow;
+      if (app == null || canvas == null || canvas.isEmpty) return;
       final size = canvas * ui.window.devicePixelRatio;
-      bind.sessionWindowView(
-          sessionId: sessionId,
-          action: 'resize',
-          arg: '${view!.id}:${size.width.round()}x${size.height.round()}');
+      _windowAction('resize',
+          '${app.id}:${size.width.round()}x${size.height.round()}');
     });
   }
 
@@ -318,7 +353,7 @@ class FfiModel with ChangeNotifier {
     final unit = isWindows ? dpr : 1.0;
     final frame = await wc.getFrame();
     final screens = await getScreenRectList();
-    final screen = displayOf(frame, screens);
+    final screen = screenOf(frame, screens);
     final target = fitFrame(frame, canvas * unit, remote * (unit / dpr),
         screen == null ? null : screens[screen],
         minSide: 200 * unit);
@@ -337,138 +372,20 @@ class FfiModel with ChangeNotifier {
         .setTitle(title ?? getWindowNameWithId(id));
   }
 
-  /// Forgets the window when the peer no longer tracks it either.
-  void _dropWindowView() {
-    if (_windowView == null) return;
-    _windowView = null;
-    _pendingWindowRect = null;
-    _newAppRect = null;
-    _finishWindowSelection(false);
+  /// Gives the application back to the peer, still open.
+  void _releaseAppWindow() {
+    final app = appWindow;
+    if (app == null) return;
+    appWindow = null;
+    _resizeRemoteTimer?.cancel();
+    _windowAction('stop', app.id);
     // This may run while widgets are being torn down.
-    Future.microtask(_resetWindowChrome);
+    Future.microtask(() {
+      _setWindowViewTitle(null);
+      stateGlobal.setBareWindow(false);
+    });
   }
 
-  Future<void> handleWindowRect(Map<String, dynamic> evt) async {
-    final view = _windowView;
-    if (view == null) return;
-    // Every local window of this peer gets the events of all the others.
-    if (evt['id'] != view.id) return;
-    if (evt['gone'] == 'true') {
-      final error = evt['error'] as String? ?? '';
-      if (error.isNotEmpty) {
-        await leaveWindowView(tellPeer: false);
-        showToast(translate(error));
-      } else if (view.rect != null && stateGlobal.bareWindow.isTrue) {
-        // The application was closed, and this window stands for it.
-        closeConnection(id: parent.target?.id);
-      } else {
-        await leaveWindowView(tellPeer: false, notice: true);
-      }
-      return;
-    }
-    if (evt['minimized'] == 'true') {
-      if (view.rect == null) return;
-      if (stateGlobal.bareWindow.isTrue) {
-        await WindowController.fromWindowId(stateGlobal.windowId).minimize();
-      } else {
-        await leaveWindowView(notice: true);
-      }
-      return;
-    }
-    _onWindowCaption = evt['caption'] == 'true';
-    final rect = Rect.fromLTWH(
-        double.parse(evt['x']),
-        double.parse(evt['y']),
-        double.parse(evt['width']),
-        double.parse(evt['height']));
-    if (evt['own_display'] == 'true' && appWindow == null) {
-      _newAppRect = rect;
-      _openAppWindow();
-      return;
-    }
-    if (rect == view.rect) {
-      _pendingWindowRect = null;
-      return;
-    }
-    if (parent.target?.inputModel.hasPressedButtons == true) {
-      // Moving the crop under a drag would feed back into the drag.
-      _pendingWindowRect = rect;
-      return;
-    }
-    await _applyWindowRect(view, rect);
-  }
-
-  Future<void> flushWindowRect() async {
-    final view = _windowView;
-    final rect = _pendingWindowRect;
-    _pendingWindowRect = null;
-    if (view != null && rect != null) await _applyWindowRect(view, rect);
-  }
-
-  List<Rect> _displayRects() => [
-        for (final d in _pi.displays)
-          Rect.fromLTWH(d.x, d.y, d.width.toDouble(), d.height.toDouble())
-      ];
-
-  /// Hands the selected application over to a window of its own.
-  void _openAppWindow() {
-    final view = _windowView;
-    final rect = _newAppRect;
-    final ffi = parent.target;
-    if (view == null || rect == null || ffi == null) return;
-    final display = displayOf(rect, _displayRects());
-    // The new display may be announced after the position, see
-    // handleSyncPeerInfo.
-    if (display == null) return;
-    view.rect = rect;
-    _newAppRect = null;
-    _windowView = null;
-    _finishWindowSelection(false);
-    openMonitorInNewTabOrWindow(display, ffi.id, _pi, appWindow: view);
-  }
-
-  /// Turns this window into the application it was opened for.
-  Future<void> _showAppWindow(WindowView view) async {
-    _windowView = view;
-    await _applyWindowRect(view, view.rect!);
-    _setWindowViewTitle(view.title);
-    await enterBareWindow();
-    // Have the position sent again, it may have changed in the meantime.
-    bind.sessionWindowView(
-        sessionId: sessionId, action: 'select', arg: view.id);
-  }
-
-  Future<void> _applyWindowRect(WindowView view, Rect rect) async {
-    final ffi = parent.target;
-    if (ffi == null) return;
-    final display = displayOf(rect, _displayRects());
-    if (display == null && appWindow == null) {
-      await leaveWindowView(notice: true);
-      return;
-    }
-    final resized = view.rect != null && view.rect!.size != rect.size;
-    view.rect = rect;
-    // Applied again once its display is announced.
-    if (display == null) return;
-    view.display = display;
-    if (_pi.currentDisplay != display) {
-      openMonitorInTheSameTab(display, ffi, _pi,
-          updateCursorPos: false, recordSelection: false);
-    }
-    await updateCurDisplay(sessionId);
-    if (!identical(_windowView, view)) return;
-    if (_windowViewReady != null) {
-      _setWindowViewTitle(view.title);
-      _finishWindowSelection(true);
-    }
-    notifyListeners();
-    // While the user is resizing the local window, the remote one follows it.
-    if (resized &&
-        stateGlobal.bareWindow.isTrue &&
-        _resizeRemoteTimer?.isActive != true) {
-      await _fitLocalWindow();
-    }
-  }
   Rect? _getDisplaysRect(List<Display> displays, bool useDisplayScale) {
     if (displays.isEmpty) {
       return null;
@@ -536,14 +453,8 @@ class FfiModel with ChangeNotifier {
 
   clear() {
     _pi = PeerInfo();
-    final app = appWindow;
-    if (app != null) {
-      // Gives the application back to the peer, still open.
-      appWindow = null;
-      bind.sessionWindowView(
-          sessionId: sessionId, action: 'stop', arg: app.id);
-    }
-    _dropWindowView();
+    _cancelWindowRequest();
+    _releaseAppWindow();
     lastUserDisplay = null;
     _cancelPendingMonitorRestore();
     _secure = null;
@@ -1079,7 +990,7 @@ class FfiModel with ChangeNotifier {
 
   Future<void> updateCurDisplay(SessionID sessionId,
       {updateCursorPos = false}) async {
-    final newRect = _viewRect();
+    final newRect = displaysRect();
     if (newRect == null) {
       return;
     }
@@ -1633,7 +1544,7 @@ class FfiModel with ChangeNotifier {
 
   /// Handle the peer info event based on [evt].
   handlePeerInfo(Map<String, dynamic> evt, String peerId, bool isCache) async {
-    _dropWindowView();
+    _cancelWindowRequest();
     parent.target?.chatModel.voiceCallStatus.value = VoiceCallStatus.notStarted;
 
     _queryAuditGuid(peerId);
@@ -1988,14 +1899,8 @@ class FfiModel with ChangeNotifier {
       _pi.displays.value = newDisplays;
       _pi.displaysCount.value = _pi.displays.length;
 
-      final view = _windowView;
-      if (_newAppRect != null) {
-        _openAppWindow();
-      } else if (view?.rect != null) {
-        // Displays may have been renumbered.
-        await _applyWindowRect(view!, view.rect!);
-        if (appWindow != null) return;
-      }
+      // This window shows none of them.
+      if (appWindow != null) return;
 
       if (_pi.currentDisplay == kAllDisplayValue) {
         updateCurDisplay(sessionId);
@@ -2072,8 +1977,7 @@ class FfiModel with ChangeNotifier {
 
   handleFollowCurrentDisplay(
       Map<String, dynamic> evt, SessionID sessionId, String peerId) async {
-    // The view follows its window, not the cursor.
-    if (_windowView != null) return;
+    if (appWindow != null) return;
     if (evt['display_idx'] != null) {
       if (pi.currentDisplay == kAllDisplayValue) {
         return;
@@ -2096,10 +2000,6 @@ class FfiModel with ChangeNotifier {
   // Directly switch to the new display without waiting for the response.
   switchToNewDisplay(int display, SessionID sessionId, String peerId,
       {bool updateCursorPos = false}) {
-    if (_windowView != null && _windowView!.display != display) {
-      // The user picked a monitor.
-      leaveWindowView();
-    }
     // no need to wait for the response
     pi.currentDisplay = display;
     updateCurDisplay(sessionId, updateCursorPos: updateCursorPos);
@@ -2708,7 +2608,7 @@ class CanvasModel with ChangeNotifier {
     if (style == null) {
       return;
     }
-    if (parent.target?.ffiModel.windowView?.rect != null) {
+    if (parent.target?.ffiModel.appWindow != null) {
       style = kRemoteViewStyleAdaptive;
     }
 
@@ -4841,6 +4741,8 @@ class PeerInfo with ChangeNotifier {
   int currentDisplay = 0;
   int primaryDisplay = kInvalidDisplayIndex;
   RxList<Display> displays = <Display>[].obs;
+  // The remote window shown in place of the displays.
+  Display? appDisplay;
   Features features = Features();
   List<Resolution> resolutions = [];
   Map<String, dynamic> platformAdditions = {};
@@ -4869,6 +4771,7 @@ class PeerInfo with ChangeNotifier {
       platformAdditions[kPlatformAdditionsIddImpl] == 'amyuni_idd';
 
   Display? tryGetDisplay({int? display}) {
+    if (appDisplay != null) return appDisplay;
     if (displays.isEmpty) {
       return null;
     }
@@ -4885,6 +4788,7 @@ class PeerInfo with ChangeNotifier {
   }
 
   Display? tryGetDisplayIfNotAllDisplay({int? display}) {
+    if (appDisplay != null) return appDisplay;
     if (displays.isEmpty) {
       return null;
     }
@@ -4900,6 +4804,7 @@ class PeerInfo with ChangeNotifier {
   }
 
   List<Display> getCurDisplays() {
+    if (appDisplay != null) return [appDisplay!];
     if (currentDisplay == kAllDisplayValue) {
       return displays;
     } else {

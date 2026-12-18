@@ -8,7 +8,6 @@ import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/common/widgets/toolbar.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
-import 'package:flutter_hbb/models/window_view.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:get/get.dart';
@@ -834,8 +833,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       }
     }));
 
-    toolbarItems
-        .add(_WindowMenu(ffi: widget.ffi, setFullscreen: _setFullscreen));
+    toolbarItems.add(_WindowMenu(ffi: widget.ffi));
     toolbarItems
         .add(_ControlMenu(id: widget.id, ffi: widget.ffi, state: widget.state));
     toolbarItems.add(_DisplayMenu(
@@ -1303,9 +1301,7 @@ class _MonitorMenu extends StatelessWidget {
 
 class _WindowMenu extends StatelessWidget {
   final FFI ffi;
-  final Function(bool) setFullscreen;
-  const _WindowMenu({Key? key, required this.ffi, required this.setFullscreen})
-      : super(key: key);
+  const _WindowMenu({Key? key, required this.ffi}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -1319,22 +1315,11 @@ class _WindowMenu extends StatelessWidget {
     return _IconSubmenuButton(
       tooltip: 'Window',
       icon: const Icon(Icons.web_asset, color: Colors.white, size: 20),
-      color: ffiModel.windowView == null
-          ? _ToolbarTheme.inactiveColor
-          : _ToolbarTheme.blueColor,
-      hoverColor: ffiModel.windowView == null
-          ? _ToolbarTheme.hoverInactiveColor
-          : _ToolbarTheme.hoverBlueColor,
+      color: _ToolbarTheme.blueColor,
+      hoverColor: _ToolbarTheme.hoverBlueColor,
       ffi: ffi,
       onOpen: ffiModel.requestWindowList,
       menuChildrenGetter: (_) => [
-        if (ffiModel.windowView != null) ...[
-          MenuButton(
-              child: Text(translate('Entire screen')),
-              onPressed: () => ffiModel.leaveWindowView(),
-              ffi: ffi),
-          Divider(),
-        ],
         Obx(() => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1344,33 +1329,12 @@ class _WindowMenu extends StatelessWidget {
                           width: 320,
                           child: Text(w.title,
                               maxLines: 1, overflow: TextOverflow.ellipsis)),
-                      onPressed: () => _select(w),
+                      onPressed: () => ffiModel.openRemoteWindow(w),
                       ffi: ffi),
               ],
             )),
       ],
     );
-  }
-
-  Future<void> _select(RemoteWindow window) async {
-    if (!await ffi.ffiModel.selectWindow(window)) return;
-    try {
-      final wc = WindowController.fromWindowId(stateGlobal.windowId);
-      if (stateGlobal.fullscreen.isTrue) {
-        setFullscreen(false);
-        // Wait for the native fullscreen exit to update the window frame.
-        await Future.delayed(const Duration(milliseconds: 700));
-      }
-      if (await wc.isMaximized()) {
-        await wc.unmaximize();
-        stateGlobal.setMaximized(false);
-        await Future.delayed(const Duration(milliseconds: 300));
-      }
-      await ffi.ffiModel.enterBareWindow();
-    } catch (e) {
-      // The session window may have been closed meanwhile.
-      debugPrint('Failed to fit the window view: $e');
-    }
   }
 }
 

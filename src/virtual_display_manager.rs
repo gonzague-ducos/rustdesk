@@ -730,13 +730,6 @@ pub mod amyuni_idd {
         windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING)).len()
     }
 
-    pub fn device_names() -> Vec<String> {
-        windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING))
-            .iter()
-            .map(|n| n.trim_end_matches('\0').to_owned())
-            .collect()
-    }
-
     #[inline]
     pub fn is_my_display(name: &str) -> bool {
         windows::get_device_names(Some(super::AMYUNI_IDD_DEVICE_STRING))

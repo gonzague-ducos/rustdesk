@@ -75,9 +75,7 @@ pub mod display_service;
 #[cfg(windows)]
 pub mod portable_service;
 #[cfg(windows)]
-mod window_display;
-#[cfg(windows)]
-mod window_slots;
+mod window_capture;
 #[cfg(windows)]
 mod window_view;
 mod service;
@@ -426,9 +424,15 @@ async fn create_relay_connection_(
 }
 
 impl Server {
+    /// These are subscribed to one by one, not along with the displays.
+    fn is_window_service_name(name: &str) -> bool {
+        name.starts_with(video_service::WINDOW_SERVICE_PREFIX)
+    }
+
     fn is_video_service_name(name: &str) -> bool {
         name.starts_with(VideoSource::Monitor.service_name_prefix())
             || name.starts_with(VideoSource::Camera.service_name_prefix())
+            || Self::is_window_service_name(name)
     }
 
     pub fn try_add_primary_camera_service(&mut self) {
@@ -454,6 +458,15 @@ impl Server {
                 display_idx,
             )));
         }
+    }
+
+    #[cfg(windows)]
+    pub fn subscribe_window(&mut self, display: usize, conn: ConnInner, sub: bool) {
+        let name = video_service::get_service_name(VideoSource::Window, display);
+        if sub && !self.contains(&name) {
+            self.add_service(Box::new(video_service::new(VideoSource::Window, display)));
+        }
+        self.subscribe(&name, conn, sub);
     }
 
     pub fn add_camera_connection(&mut self, conn: ConnInner) {
@@ -586,7 +599,7 @@ impl Server {
             .collect::<Vec<_>>();
         let keys = self.services.keys().cloned().collect::<Vec<_>>();
         for name in keys.iter() {
-            if Self::is_video_service_name(&name) {
+            if Self::is_video_service_name(&name) && !Self::is_window_service_name(&name) {
                 if displays.contains(&name) {
                     if include {
                         self.subscribe(&name, conn.clone(), true);

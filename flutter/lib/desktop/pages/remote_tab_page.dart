@@ -48,6 +48,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
 
   String? peerId;
   bool _isScreenRectSet = false;
+  bool _isAppWindow = false;
   int? _display;
 
   var connectionMap = RxList<Widget>.empty(growable: true);
@@ -61,6 +62,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     final displays = params['displays'];
     final screenRect = parseParamScreenRect(params);
     _isScreenRectSet = screenRect != null;
+    _isAppWindow = params['window_view'] != null;
     _display = display as int?;
     tryMoveToScreenAndSetFullscreen(screenRect);
     if (peerId != null) {
@@ -115,7 +117,10 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
   void initState() {
     super.initState();
 
-    if (!_isScreenRectSet) {
+    if (_isAppWindow) {
+      // The saved position is the one of the whole session.
+      Future.delayed(Duration.zero, () => windowOnTop(windowId()));
+    } else if (!_isScreenRectSet) {
       Future.delayed(Duration.zero, () {
         restoreWindowPosition(
           WindowType.RemoteDesktop,
@@ -449,8 +454,10 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           await WindowController.fromWindowId(windowId()).setFullscreen(false);
           stateGlobal.setFullscreen(false, procWnd: false);
         }
-        await setNewConnectWindowFrame(windowId(), id!, prePeerCount,
-            WindowType.RemoteDesktop, display, screenRect);
+        if (args['window_view'] == null) {
+          await setNewConnectWindowFrame(windowId(), id!, prePeerCount,
+              WindowType.RemoteDesktop, display, screenRect);
+        }
         Future.delayed(Duration(milliseconds: isWindows ? 100 : 0), () async {
           await windowOnTop(windowId());
         });
@@ -550,7 +557,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       final remotePage =
           tabController.state.value.selectedTabInfo.page as RemotePage;
       final ffi = remotePage.ffi;
-      final displayRect = ffi.ffiModel.rect;
+      final displayRect = ffi.ffiModel.displaysRect();
       if (displayRect != null) {
         final wc = WindowController.fromWindowId(windowId());
         Rect? frame;

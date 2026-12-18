@@ -1,8 +1,11 @@
-//! Lists, activates and tracks one top-level window for a controlling peer.
+//! Lists, activates and tracks top-level windows for a controlling peer.
 
-use super::{ConnInner, Subscriber};
+use super::{
+    window_capture::{self, Slot},
+    ConnInner, Subscriber,
+};
 use base::message_proto::{Message, Misc, WindowInfo, WindowList, WindowRect};
-use hbb_common::log;
+use hbb_common::{throttled_log, tokio::sync::oneshot};
 use std::{
     mem::{size_of, zeroed},
     ptr::null_mut,
@@ -36,92 +39,84 @@ struct State {
     height: i32,
     minimized: bool,
     caption: bool,
-    own_display: bool,
 }
 
 enum Command {
-    Focus,
+    Focus(oneshot::Sender<()>),
     Report,
     Resize(i32, i32),
 }
 
-/// Tracks the selected window until dropped.
-pub struct WindowView(Sender<Command>);
+/// Tracks and films the selected window until dropped.
+pub struct WindowView {
+    tx: Sender<Command>,
+    slot: Slot,
+}
 
 impl WindowView {
-    pub fn start(id: u64, mut conn: ConnInner) -> Self {
+    /// None if too many windows are open.
+    pub fn start(id: u64, mut conn: ConnInner) -> Option<Self> {
+        let slot = Slot::new()?;
+        let display = slot.display();
         let (tx, rx) = channel();
         std::thread::spawn(move || {
             crate::platform::try_change_desktop();
             // The id comes from the peer: only accept one we would list.
             if !list().iter().any(|w| w.id == id) {
-                send_rect(&mut conn, id, None, "");
+                send_rect(&mut conn, id, display, None, "");
                 return;
             }
             let hwnd = id as usize as HWND;
-            let slot = if super::window_display::is_supported() {
-                match super::window_display::acquire() {
-                    Ok(slot) => Some(slot),
-                    Err(e) => {
-                        log::error!("Window view: no virtual display: {e}");
-                        send_rect(&mut conn, id, None, "window-view-no-display");
-                        return;
-                    }
-                }
-            } else {
-                None
-            };
-            let home = slot.as_ref().and_then(|slot| move_to(hwnd, slot));
             activate(hwnd);
             place(hwnd, None);
-            // Alone on its display, it has nothing to stay above of.
-            let set_top = slot.is_none() && !is_topmost(hwnd);
-            if set_top {
-                set_topmost(hwnd, true);
-            }
+            window_capture::set_window(display, id);
             let mut last = None;
             loop {
-                let state = state(hwnd, slot.is_some());
+                let state = state(hwnd);
                 if state.is_none() {
-                    send_rect(&mut conn, id, None, "");
-                    break;
+                    send_rect(&mut conn, id, display, None, "");
+                    return;
                 }
                 if state != last {
-                    send_rect(&mut conn, id, state, "");
+                    send_rect(&mut conn, id, display, state, "");
                     last = state;
                 }
                 match rx.recv_timeout(POLL) {
-                    Ok(Command::Focus) => activate(hwnd),
+                    Ok(Command::Focus(done)) => {
+                        activate(hwnd);
+                        // The peer may have stopped waiting.
+                        done.send(()).ok();
+                    }
                     Ok(Command::Resize(width, height)) => place(hwnd, Some((width, height))),
                     Ok(Command::Report) => last = None,
                     Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            if set_top {
-                set_topmost(hwnd, false);
-            }
-            if let Some(home) = home {
-                unsafe {
-                    SetWindowPlacement(hwnd, &home);
+                    Err(RecvTimeoutError::Disconnected) => return,
                 }
             }
         });
-        Self(tx)
+        Some(Self { tx, slot })
+    }
+
+    pub fn display(&self) -> usize {
+        self.slot.display()
     }
 
     // Sending fails once the window is gone, which the peer has been told.
-    pub fn focus(&self) {
-        self.0.send(Command::Focus).ok();
+
+    /// Resolves once the window is in front, or cannot be.
+    pub fn focus(&self) -> oneshot::Receiver<()> {
+        let (tx, rx) = oneshot::channel();
+        self.tx.send(Command::Focus(tx)).ok();
+        rx
     }
 
     /// Has the position sent again. False once the window is no longer tracked.
     pub fn report(&self) -> bool {
-        self.0.send(Command::Report).is_ok()
+        self.tx.send(Command::Report).is_ok()
     }
 
     pub fn resize(&self, width: i32, height: i32) {
-        self.0.send(Command::Resize(width, height)).ok();
+        self.tx.send(Command::Resize(width, height)).ok();
     }
 }
 
@@ -143,7 +138,17 @@ fn send(conn: &mut ConnInner, misc: Misc) {
     conn.send(Arc::new(msg));
 }
 
-fn send_rect(conn: &mut ConnInner, id: u64, state: Option<State>, error: &str) {
+pub fn send_too_many(mut conn: ConnInner, id: u64) {
+    send_rect(&mut conn, id, 0, None, "window-view-too-many");
+}
+
+fn send_rect(
+    conn: &mut ConnInner,
+    id: u64,
+    display: usize,
+    state: Option<State>,
+    error: &str,
+) {
     let gone = state.is_none();
     let state = state.unwrap_or_default();
     let mut misc = Misc::new();
@@ -156,7 +161,7 @@ fn send_rect(conn: &mut ConnInner, id: u64, state: Option<State>, error: &str) {
         gone,
         minimized: state.minimized,
         caption: state.caption,
-        own_display: state.own_display,
+        display: display as _,
         error: error.to_owned(),
         ..Default::default()
     });
@@ -204,7 +209,7 @@ unsafe fn is_cloaked(hwnd: HWND) -> bool {
         && cloaked != 0
 }
 
-fn state(hwnd: HWND, own_display: bool) -> Option<State> {
+fn state(hwnd: HWND) -> Option<State> {
     unsafe {
         if IsWindow(hwnd) == FALSE || IsWindowVisible(hwnd) == FALSE {
             return None;
@@ -212,46 +217,64 @@ fn state(hwnd: HWND, own_display: bool) -> Option<State> {
         if IsIconic(hwnd) != FALSE {
             return Some(State {
                 minimized: true,
-                own_display,
                 ..Default::default()
             });
         }
         let r = frame(hwnd)?;
+        let (width, height) = frame_size(&r);
         Some(State {
             x: r.left,
             y: r.top,
-            width: r.right - r.left,
-            height: r.bottom - r.top,
+            width,
+            height,
             minimized: false,
-            caption: on_caption(hwnd),
-            own_display,
+            caption: on_caption(hwnd, &r),
         })
     }
 }
 
 /// Visible frame in physical pixels, without the invisible resize borders.
-unsafe fn frame(hwnd: HWND) -> Option<RECT> {
-    let mut r: RECT = zeroed();
-    let hr = DwmGetWindowAttribute(
-        hwnd,
-        EXTENDED_FRAME_BOUNDS,
-        &mut r as *mut _ as _,
-        size_of::<RECT>() as _,
-    );
-    if hr != 0 && GetWindowRect(hwnd, &mut r) == FALSE {
-        return None;
+pub fn frame(hwnd: HWND) -> Option<RECT> {
+    unsafe {
+        let mut r: RECT = zeroed();
+        let hr = DwmGetWindowAttribute(
+            hwnd,
+            EXTENDED_FRAME_BOUNDS,
+            &mut r as *mut _ as _,
+            size_of::<RECT>() as _,
+        );
+        if hr != 0 && GetWindowRect(hwnd, &mut r) == FALSE {
+            return None;
+        }
+        Some(r)
     }
-    Some(r)
+}
+
+/// What is shown of the frame: video encoders want even sizes.
+pub fn frame_size(r: &RECT) -> (i32, i32) {
+    ((r.right - r.left) & !1, (r.bottom - r.top) & !1)
 }
 
 /// Whether dragging from the cursor position would move the window.
-unsafe fn on_caption(hwnd: HWND) -> bool {
+unsafe fn on_caption(hwnd: HWND, r: &RECT) -> bool {
     let mut p: POINT = zeroed();
-    if GetCursorPos(&mut p) == FALSE {
+    if GetCursorPos(&mut p) == FALSE
+        || p.x < r.left
+        || p.x >= r.right
+        || p.y < r.top
+        || p.y >= r.bottom
+    {
         return false;
     }
     let pos = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as i32 as LPARAM;
     let mut target = WindowFromPoint(p);
+    if GetAncestor(target, GA_ROOT) != hwnd {
+        // Behind another window, or under one of its own menus.
+        if GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == hwnd {
+            return false;
+        }
+        target = hwnd;
+    }
     while !target.is_null() && GetAncestor(target, GA_ROOT) == hwnd {
         let mut hit = 0;
         if SendMessageTimeoutW(
@@ -274,36 +297,6 @@ unsafe fn on_caption(hwnd: HWND) -> bool {
         }
     }
     false
-}
-
-/// Returns where the window was, to put it back.
-fn move_to(hwnd: HWND, slot: &super::window_display::Slot) -> Option<WINDOWPLACEMENT> {
-    let work = slot.work_area()?;
-    unsafe {
-        let mut home: WINDOWPLACEMENT = zeroed();
-        home.length = size_of::<WINDOWPLACEMENT>() as _;
-        if GetWindowPlacement(hwnd, &mut home) == FALSE {
-            return None;
-        }
-        // A maximized window would snap back to its own display.
-        if IsZoomed(hwnd) != FALSE || IsIconic(hwnd) != FALSE {
-            ShowWindow(hwnd, SW_RESTORE);
-        }
-        let r = frame(hwnd)?;
-        if SetWindowPos(
-            hwnd,
-            null_mut(),
-            work.left,
-            work.top,
-            (r.right - r.left).min(work.right - work.left),
-            (r.bottom - r.top).min(work.bottom - work.top),
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        ) == FALSE
-        {
-            log::error!("Window view: failed to move the window to its display");
-        }
-        Some(home)
-    }
 }
 
 /// Resizes the window if asked to, and keeps it inside the work area, as only
@@ -363,34 +356,11 @@ fn place(hwnd: HWND, size: Option<(i32, i32)>) {
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
         ) == FALSE
         {
-            hbb_common::throttled_log!(
+            throttled_log!(
                 LOG_INTERVAL,
                 warn,
                 "Window view: failed to resize the window"
             );
-        }
-    }
-}
-
-fn is_topmost(hwnd: HWND) -> bool {
-    unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
-}
-
-fn set_topmost(hwnd: HWND, on: bool) {
-    let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
-    unsafe {
-        if SetWindowPos(
-            hwnd,
-            after,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
-        ) == FALSE
-            && on
-        {
-            log::warn!("Window view: failed to keep the window above the others");
         }
     }
 }
@@ -412,7 +382,7 @@ fn activate(hwnd: HWND) {
             front != 0 && front != current && AttachThreadInput(current, front, TRUE) != FALSE;
         BringWindowToTop(hwnd);
         if SetForegroundWindow(hwnd) == FALSE {
-            hbb_common::throttled_log!(
+            throttled_log!(
                 LOG_INTERVAL,
                 warn,
                 "Window view: Windows refused to bring the window to the front"

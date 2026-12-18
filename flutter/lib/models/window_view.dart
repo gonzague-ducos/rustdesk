@@ -20,41 +20,43 @@ class RemoteWindow {
   }
 }
 
-/// The remote window the session is cropped to.
+/// A remote application shown in a local window of its own.
 class WindowView {
   final String id;
   final String title;
 
-  /// Null until the peer has answered.
-  Rect? rect;
-  int? display;
-  WindowView(this.id, this.title);
+  /// The number its video frames carry.
+  final int display;
+  Rect rect;
+  WindowView(this.id, this.title, this.display, this.rect);
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
-        'rect': [rect!.left, rect!.top, rect!.width, rect!.height],
+        'display': display,
+        'rect': [rect.left, rect.top, rect.width, rect.height],
       };
 
   static WindowView fromJson(Map<String, dynamic> m) {
     final r = [for (final v in m['rect'] as List) (v as num).toDouble()];
-    return WindowView(m['id'], m['title'])
-      ..rect = Rect.fromLTWH(r[0], r[1], r[2], r[3]);
+    return WindowView(m['id'], m['title'], m['display'],
+        Rect.fromLTWH(r[0], r[1], r[2], r[3]));
   }
 }
 
-Rect? cropToDisplay(Rect window, Rect display) {
-  final r = window.intersect(display);
-  return r.width < 1 || r.height < 1 ? null : r;
-}
+Rect windowRectOf(Map<String, dynamic> evt) => Rect.fromLTWH(
+    double.parse(evt['x']),
+    double.parse(evt['y']),
+    double.parse(evt['width']),
+    double.parse(evt['height']));
 
-/// Index of the display showing the largest part of [window].
-int? displayOf(Rect window, List<Rect> displays) {
+/// Index of the screen showing the largest part of [window].
+int? screenOf(Rect window, List<Rect> screens) {
   int? best;
   double bestArea = 0;
-  for (var i = 0; i < displays.length; i++) {
-    final r = cropToDisplay(window, displays[i]);
-    if (r != null && r.width * r.height > bestArea) {
+  for (var i = 0; i < screens.length; i++) {
+    final r = window.intersect(screens[i]);
+    if (r.width > 0 && r.height > 0 && r.width * r.height > bestArea) {
       best = i;
       bestArea = r.width * r.height;
     }

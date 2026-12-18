@@ -844,9 +844,9 @@ message WindowRect {
   bool minimized = 7;
   // The cursor is over the title bar.
   bool caption = 8;
-  // Alone on a virtual display.
-  bool own_display = 9;
-  // Why the window could not be isolated; set along with gone.
+  // The display number its video frames carry.
+  int32 display = 9;
+  // Why the window could not be opened; set along with gone.
   string error = 10;
 }
 

@@ -10,21 +10,10 @@ void main() {
   const left = Rect.fromLTWH(-1920, 0, 1920, 1080);
   const main = Rect.fromLTWH(0, 0, 2560, 1440);
 
-  test('crop keeps a window inside its display unchanged', () {
-    const w = Rect.fromLTWH(100, 50, 800, 600);
-    expect(cropToDisplay(w, main), w);
-  });
-
-  test('crop cuts what is off the display', () {
-    expect(cropToDisplay(const Rect.fromLTWH(-100, 50, 800, 600), main),
-        const Rect.fromLTWH(0, 50, 700, 600));
-    expect(cropToDisplay(const Rect.fromLTWH(5000, 0, 10, 10), main), isNull);
-  });
-
-  test('the display holding most of the window wins', () {
-    expect(displayOf(const Rect.fromLTWH(-700, 0, 800, 600), [main, left]), 1);
-    expect(displayOf(const Rect.fromLTWH(-100, 0, 800, 600), [main, left]), 0);
-    expect(displayOf(const Rect.fromLTWH(9000, 0, 10, 10), [main, left]), null);
+  test('the screen holding most of the window wins', () {
+    expect(screenOf(const Rect.fromLTWH(-700, 0, 800, 600), [main, left]), 1);
+    expect(screenOf(const Rect.fromLTWH(-100, 0, 800, 600), [main, left]), 0);
+    expect(screenOf(const Rect.fromLTWH(9000, 0, 10, 10), [main, left]), null);
   });
 
   test('the local frame follows the remote size within the screen', () {
@@ -44,11 +33,12 @@ void main() {
   });
 
   test('an application survives the trip to its own window', () {
-    final v = WindowView('42', 'Excel')
-      ..rect = const Rect.fromLTWH(1920, 0, 800, 600);
+    final v =
+        WindowView('42', 'Excel', 1000, const Rect.fromLTWH(1920, 0, 800, 600));
     final r = WindowView.fromJson(jsonDecode(jsonEncode(v.toJson())));
     expect(r.id, '42');
     expect(r.title, 'Excel');
+    expect(r.display, 1000);
     expect(r.rect, v.rect);
   });
 
@@ -59,7 +49,7 @@ void main() {
     expect(RemoteWindow.parseList('oops'), isEmpty);
   });
 
-  test('clicks outside the cropped window are dropped', () {
+  test('clicks outside the window are dropped', () {
     const crop = Rect.fromLTWH(100, 50, 800, 600);
     point(double x, double y) => InputModel.getPointInRemoteRect(
         true, kPeerPlatformWindows, kPointerEventKindMouse, 'mousemove',

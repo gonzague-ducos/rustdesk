@@ -1701,6 +1701,11 @@ class InputModel {
   /// handle scroll events the same way regardless of mouse mode.
   void onPointerSignalImage(PointerSignalEvent e) {
     if (isViewOnly) return;
+    // At the peer, another window may be in front of this one.
+    if (parent.target?.ffiModel.appWindow != null &&
+        stateGlobal.isFocused.isFalse) {
+      return;
+    }
     if (isViewCamera) return;
     if (e is PointerScrollEvent) {
       final rawDx = e.scrollDelta.dx;

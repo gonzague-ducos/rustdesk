@@ -4014,18 +4014,11 @@ impl Connection {
                             Some(Union::List(_)) if allowed => {
                                 super::window_view::send_list(self.inner.clone());
                             }
-                            Some(Union::Select(id)) if allowed => {
-                                if !self.window_views.get(&id).map_or(false, |v| v.report()) {
-                                    let view = super::window_view::WindowView::start(
-                                        id,
-                                        self.inner.clone(),
-                                    );
-                                    self.window_views.insert(id, view);
-                                }
-                            }
+                            Some(Union::Select(id)) if allowed => self.open_window(id),
                             Some(Union::Focus(id)) if allowed => {
-                                if let Some(view) = self.window_views.get(&id) {
-                                    view.focus();
+                                // The click that follows must not land on the window in front.
+                                if let Some(done) = self.window_views.get(&id).map(|v| v.focus()) {
+                                    timeout(300, done).await.ok();
                                 }
                             }
                             Some(Union::Resize(size)) if allowed => {
@@ -4033,9 +4026,7 @@ impl Connection {
                                     view.resize(size.width, size.height);
                                 }
                             }
-                            Some(Union::Stop(id)) => {
-                                self.window_views.remove(&id);
-                            }
+                            Some(Union::Stop(id)) => self.close_window(id),
                             _ => {}
                         }
                     }
@@ -4561,11 +4552,48 @@ impl Connection {
         ((failure, time), res)
     }
 
+    #[cfg(windows)]
+    fn open_window(&mut self, id: u64) {
+        if self.window_views.get(&id).map_or(false, |v| v.report()) {
+            return;
+        }
+        self.close_window(id);
+        let Some(view) = super::window_view::WindowView::start(id, self.inner.clone()) else {
+            super::window_view::send_too_many(self.inner.clone(), id);
+            return;
+        };
+        if let Some(server) = self.server.upgrade() {
+            server
+                .write()
+                .unwrap()
+                .subscribe_window(view.display(), self.inner.clone(), true);
+        }
+        self.window_views.insert(id, view);
+    }
+
+    #[cfg(windows)]
+    fn close_window(&mut self, id: u64) {
+        if let Some(view) = self.window_views.remove(&id) {
+            if let Some(server) = self.server.upgrade() {
+                server
+                    .write()
+                    .unwrap()
+                    .subscribe_window(view.display(), self.inner.clone(), false);
+            }
+        }
+    }
+
     fn refresh_video_display(&self, display: Option<usize>) {
         video_service::refresh();
         self.server.upgrade().map(|s| {
             s.read().unwrap().set_video_service_opt(
-                display.map(|d| (self.video_source(), d)),
+                display.map(|d| {
+                    #[cfg(windows)]
+                    if d >= super::window_capture::FIRST_DISPLAY {
+                        return (VideoSource::Window, d);
+                    }
+                    (self.video_source(), d)
+                }),
                 video_service::OPTION_REFRESH,
                 super::service::SERVICE_OPTION_VALUE_TRUE,
             );
@@ -4609,6 +4637,8 @@ impl Connection {
         match video_source {
             VideoSource::Monitor => display_service::get_sync_displays().len(),
             VideoSource::Camera => camera::Cameras::get_sync_cameras().len(),
+            #[cfg(windows)]
+            VideoSource::Window => 0,
         }
     }
 
@@ -4677,6 +4707,20 @@ impl Connection {
 
     async fn capture_displays(&mut self, add: &[usize], sub: &[usize], set: &[usize]) {
         let video_source = self.video_source();
+        #[cfg(windows)]
+        if !set.is_empty() && set.iter().all(|d| *d >= super::window_capture::FIRST_DISPLAY) {
+            // Only application windows are left at the peer, and those are not captured here.
+            if let Some(server) = self.server.upgrade() {
+                server.write().unwrap().capture_displays(
+                    self.inner.clone(),
+                    video_source,
+                    &[],
+                    false,
+                    true,
+                );
+            }
+            return;
+        }
         let source_count = Self::video_source_count(video_source);
         // Only add/set can create services; sub only narrows existing subscriptions.
         let valid_add = add

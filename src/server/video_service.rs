@@ -247,10 +247,14 @@ impl VideoFrameController {
     }
 }
 
+pub const WINDOW_SERVICE_PREFIX: &str = "app-window";
+
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub enum VideoSource {
     Monitor,
     Camera,
+    #[cfg(windows)]
+    Window,
 }
 
 impl VideoSource {
@@ -258,6 +262,8 @@ impl VideoSource {
         match self {
             VideoSource::Monitor => "monitor",
             VideoSource::Camera => "camera",
+            #[cfg(windows)]
+            VideoSource::Window => WINDOW_SERVICE_PREFIX,
         }
     }
 
@@ -589,6 +595,8 @@ fn get_capturer(
     match source {
         VideoSource::Monitor => get_capturer_monitor(current, portable_service_running),
         VideoSource::Camera => get_capturer_camera(current),
+        #[cfg(windows)]
+        VideoSource::Window => super::window_capture::get_capturer(current),
     }
 }
 
@@ -1376,6 +1384,8 @@ pub fn make_display_changed_msg(
             VideoSource::Camera => camera::Cameras::get_sync_cameras()
                 .get(display_idx)?
                 .clone(),
+            #[cfg(windows)]
+            VideoSource::Window => return None,
         },
     };
     let mut misc = Misc::new();
@@ -1388,6 +1398,8 @@ pub fn make_display_changed_msg(
         cursor_embedded: match source {
             VideoSource::Monitor => display_service::capture_cursor_embedded(),
             VideoSource::Camera => false,
+            #[cfg(windows)]
+            VideoSource::Window => false,
         },
         #[cfg(not(target_os = "android"))]
         resolutions: Some(SupportedResolutions {
@@ -1403,6 +1415,8 @@ pub fn make_display_changed_msg(
                     .ok()
                     .into_iter()
                     .collect(),
+                #[cfg(windows)]
+                VideoSource::Window => vec![],
             },
             ..SupportedResolutions::default()
         })

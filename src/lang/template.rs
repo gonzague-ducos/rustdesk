@@ -782,8 +782,7 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("relay-fallback-delay-tip", ""),
         ("To start a voice call, enable \"Audio capture\" on the \"Screen share\" page.", ""),
         ("Window", ""),
-        ("Entire screen", ""),
         ("window-view-ended", ""),
-        ("window-view-no-display", ""),
+        ("window-view-too-many", ""),
     ].iter().cloned().collect();
 }
