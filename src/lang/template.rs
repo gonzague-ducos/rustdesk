@@ -784,5 +784,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Window", ""),
         ("Entire screen", ""),
         ("window-view-ended", ""),
+        ("window-view-no-display", ""),
     ].iter().cloned().collect();
 }

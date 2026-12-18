@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter_hbb/consts.dart';
@@ -40,6 +41,15 @@ void main() {
     expect(fitFrame(frame, canvas, const Size(4000, 3000), main), main);
     expect(fitFrame(frame, canvas, const Size(10, 10), null, minSide: 200).size,
         const Size(200, 200));
+  });
+
+  test('an application survives the trip to its own window', () {
+    final v = WindowView('42', 'Excel')
+      ..rect = const Rect.fromLTWH(1920, 0, 800, 600);
+    final r = WindowView.fromJson(jsonDecode(jsonEncode(v.toJson())));
+    expect(r.id, '42');
+    expect(r.title, 'Excel');
+    expect(r.rect, v.rect);
   });
 
   test('window list survives bad json', () {

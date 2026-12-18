@@ -784,5 +784,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("Window", "Fenêtre"),
         ("Entire screen", "Écran entier"),
         ("window-view-ended", "La fenêtre distante n'est plus disponible : retour à l'écran entier."),
+        ("window-view-no-display", "Aucun écran virtuel disponible : 4 applications à la fois au maximum, mode confidentialité désactivé."),
     ].iter().cloned().collect();
 }

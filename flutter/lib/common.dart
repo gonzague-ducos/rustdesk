@@ -40,6 +40,7 @@ import 'desktop/pages/view_camera_page.dart' as desktop_view_camera;
 import 'package:flutter_hbb/desktop/widgets/remote_toolbar.dart';
 import 'models/model.dart';
 import 'models/platform_model.dart';
+import 'models/window_view.dart';
 
 import 'package:flutter_hbb/native/win32.dart'
     if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
@@ -3419,13 +3420,14 @@ openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
 //
 // screenRect is used to move the new window to the specified screen and set fullscreen.
 openMonitorInNewTabOrWindow(int i, String peerId, PeerInfo pi,
-    {Rect? screenRect}) {
+    {Rect? screenRect, WindowView? appWindow}) {
   final args = {
     'window_id': stateGlobal.windowId,
     'peer_id': peerId,
     'display': i,
     'display_count': pi.displays.length,
     'window_type': (kWindowType ?? WindowType.RemoteDesktop).index,
+    if (appWindow != null) 'window_view': appWindow.toJson(),
   };
   if (screenRect != null) {
     args['screen_rect'] = {

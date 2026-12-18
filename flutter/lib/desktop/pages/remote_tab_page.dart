@@ -102,6 +102,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           switchUuid: params['switch_uuid'],
           forceRelay: params['forceRelay'],
           isSharedPassword: params['isSharedPassword'],
+          appWindow: params['window_view'],
         ),
       ));
       _update_remote_count();
@@ -482,6 +483,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           switchUuid: switchUuid,
           forceRelay: args['forceRelay'],
           isSharedPassword: args['isSharedPassword'],
+          appWindow: args['window_view'],
         ),
       ));
     } else if (call.method == kWindowDisableGrabKeyboard) {
@@ -505,6 +507,16 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
         windowOnTop(windowId());
       }
       return jumpOk;
+    } else if (call.method == kWindowEventActiveAppWindow) {
+      final args = jsonDecode(call.arguments);
+      for (final tab in tabController.state.value.tabs) {
+        final view = (tab.page as RemotePage).ffi.ffiModel.appWindow;
+        if (tab.key == args['id'] && view?.id == args['window']) {
+          windowOnTop(windowId());
+          return true;
+        }
+      }
+      return false;
     } else if (call.method == kWindowEventGetRemoteList) {
       return tabController.state.value.tabs
           .map((e) => e.key)

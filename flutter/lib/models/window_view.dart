@@ -29,6 +29,18 @@ class WindowView {
   Rect? rect;
   int? display;
   WindowView(this.id, this.title);
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'rect': [rect!.left, rect!.top, rect!.width, rect!.height],
+      };
+
+  static WindowView fromJson(Map<String, dynamic> m) {
+    final r = [for (final v in m['rect'] as List) (v as num).toDouble()];
+    return WindowView(m['id'], m['title'])
+      ..rect = Rect.fromLTWH(r[0], r[1], r[2], r[3]);
+  }
 }
 
 Rect? cropToDisplay(Rect window, Rect display) {

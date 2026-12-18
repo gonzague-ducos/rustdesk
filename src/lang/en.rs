@@ -280,5 +280,6 @@ pub static ref T: std::collections::HashMap<&'static str, &'static str> =
         ("port-forward-mux-tip", "Carry every connection of a port-forward mapping over a single connection to the peer, instead of connecting and logging in again for each one."),
         ("relay-fallback-delay-tip", "How long a relay connection that is already up waits for the direct WebRTC connection before it is used instead. Raise it to give a slow direct connection more time to win; lower it to settle on the relay sooner on networks where a direct connection cannot be made. Leave empty for the default of 2.5 seconds."),
         ("window-view-ended", "The remote window is no longer available: back to the entire screen."),
+        ("window-view-no-display", "No virtual display available: up to 4 applications at once, with privacy mode off."),
     ].iter().cloned().collect();
 }

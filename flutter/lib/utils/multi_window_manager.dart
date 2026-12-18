@@ -98,10 +98,20 @@ class RustDeskMultiWindowManager {
   // This function must be called in the main window thread.
   // Because the _remoteDesktopWindows is managed in that thread.
   openMonitorSession(int windowId, String peerId, int display, int displayCount,
-      Rect? screenRect, int windowType) async {
+      Rect? screenRect, int windowType,
+      {Map<String, dynamic>? windowView}) async {
     final isCamera = windowType == WindowType.ViewCamera.index;
     final windowIDs = isCamera ? _viewCameraWindows : _remoteDesktopWindows;
-    if (windowIDs.length > 1) {
+    if (windowView != null) {
+      for (final windowId in windowIDs) {
+        if (await DesktopMultiWindow.invokeMethod(
+            windowId,
+            kWindowEventActiveAppWindow,
+            jsonEncode({'id': peerId, 'window': windowView['id']}))) {
+          return;
+        }
+      }
+    } else if (windowIDs.length > 1) {
       for (final windowId in windowIDs) {
         if (await DesktopMultiWindow.invokeMethod(
             windowId,
@@ -124,6 +134,7 @@ class RustDeskMultiWindowManager {
       'tab_window_id': windowId,
       'display': display,
       'displays': displays,
+      if (windowView != null) 'window_view': windowView,
     };
     if (screenRect != null) {
       params['screen_rect'] = {

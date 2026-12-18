@@ -189,6 +189,13 @@ class FfiModel with ChangeNotifier {
   Completer<bool>? _windowViewReady;
   Timer? _resizeRemoteTimer;
   bool _onWindowCaption = false;
+
+  /// The application this window was opened for.
+  WindowView? appWindow;
+  bool _appWindowShown = false;
+  // Kept out of the view, which would crop the session window to it.
+  Rect? _newAppRect;
+
   final remoteWindows = <RemoteWindow>[].obs;
   WindowView? get windowView => _windowView;
 
@@ -210,13 +217,20 @@ class FfiModel with ChangeNotifier {
 
   /// True once the view is cropped to the window.
   Future<bool> selectWindow(RemoteWindow window) {
+    if (_windowViewReady != null && _windowView != null) {
+      // Not shown yet: it would be left on its virtual display.
+      bind.sessionWindowView(
+          sessionId: sessionId, action: 'stop', arg: _windowView!.id);
+    }
     _finishWindowSelection(false);
+    _newAppRect = null;
     _pendingWindowRect = null;
     _windowView = WindowView(window.id, window.title);
     final ready = _windowViewReady = Completer<bool>();
     bind.sessionWindowView(
         sessionId: sessionId, action: 'select', arg: window.id);
-    return ready.future.timeout(const Duration(seconds: 3), onTimeout: () {
+    // Plugging in a virtual display takes a while.
+    return ready.future.timeout(const Duration(seconds: 12), onTimeout: () {
       if (identical(_windowViewReady, ready)) leaveWindowView(notice: true);
       return false;
     });
@@ -230,12 +244,15 @@ class FfiModel with ChangeNotifier {
 
   Future<void> leaveWindowView(
       {bool tellPeer = true, bool notice = false}) async {
-    if (_windowView == null) return;
+    final view = _windowView;
+    if (view == null) return;
     _windowView = null;
     _pendingWindowRect = null;
+    _newAppRect = null;
     _finishWindowSelection(false);
     if (tellPeer) {
-      bind.sessionWindowView(sessionId: sessionId, action: 'stop', arg: '');
+      bind.sessionWindowView(
+          sessionId: sessionId, action: 'stop', arg: view.id);
     }
     _resetWindowChrome();
     if (notice) showToast(translate('window-view-ended'));
@@ -261,8 +278,10 @@ class FfiModel with ChangeNotifier {
   }
 
   void focusRemoteWindow() {
-    if (_windowView?.rect == null || stateGlobal.bareWindow.isFalse) return;
-    bind.sessionWindowView(sessionId: sessionId, action: 'focus', arg: '');
+    final view = _windowView;
+    if (view?.rect == null || stateGlobal.bareWindow.isFalse) return;
+    bind.sessionWindowView(
+        sessionId: sessionId, action: 'focus', arg: view!.id);
   }
 
   /// Gives the remote window the size of the local one.
@@ -273,9 +292,10 @@ class FfiModel with ChangeNotifier {
       final wc = WindowController.fromWindowId(stateGlobal.windowId);
       if (await wc.isMinimized()) return;
       final canvas = parent.target?.canvasModel.getSize();
+      final view = _windowView;
       if (canvas == null ||
           canvas.isEmpty ||
-          _windowView?.rect == null ||
+          view?.rect == null ||
           stateGlobal.bareWindow.isFalse) {
         return;
       }
@@ -283,7 +303,7 @@ class FfiModel with ChangeNotifier {
       bind.sessionWindowView(
           sessionId: sessionId,
           action: 'resize',
-          arg: '${size.width.round()}x${size.height.round()}');
+          arg: '${view!.id}:${size.width.round()}x${size.height.round()}');
     });
   }
 
@@ -322,6 +342,7 @@ class FfiModel with ChangeNotifier {
     if (_windowView == null) return;
     _windowView = null;
     _pendingWindowRect = null;
+    _newAppRect = null;
     _finishWindowSelection(false);
     // This may run while widgets are being torn down.
     Future.microtask(_resetWindowChrome);
@@ -330,14 +351,14 @@ class FfiModel with ChangeNotifier {
   Future<void> handleWindowRect(Map<String, dynamic> evt) async {
     final view = _windowView;
     if (view == null) return;
-    if (evt['id'] != view.id) {
-      // Before the first answer this is the previous window's last position.
-      // Later, another local window of this peer has taken the view over.
-      if (view.rect != null) await leaveWindowView(tellPeer: false);
-      return;
-    }
+    // Every local window of this peer gets the events of all the others.
+    if (evt['id'] != view.id) return;
     if (evt['gone'] == 'true') {
-      if (view.rect != null && stateGlobal.bareWindow.isTrue) {
+      final error = evt['error'] as String? ?? '';
+      if (error.isNotEmpty) {
+        await leaveWindowView(tellPeer: false);
+        showToast(translate(error));
+      } else if (view.rect != null && stateGlobal.bareWindow.isTrue) {
         // The application was closed, and this window stands for it.
         closeConnection(id: parent.target?.id);
       } else {
@@ -360,6 +381,11 @@ class FfiModel with ChangeNotifier {
         double.parse(evt['y']),
         double.parse(evt['width']),
         double.parse(evt['height']));
+    if (evt['own_display'] == 'true' && appWindow == null) {
+      _newAppRect = rect;
+      _openAppWindow();
+      return;
+    }
     if (rect == view.rect) {
       _pendingWindowRect = null;
       return;
@@ -379,19 +405,51 @@ class FfiModel with ChangeNotifier {
     if (view != null && rect != null) await _applyWindowRect(view, rect);
   }
 
+  List<Rect> _displayRects() => [
+        for (final d in _pi.displays)
+          Rect.fromLTWH(d.x, d.y, d.width.toDouble(), d.height.toDouble())
+      ];
+
+  /// Hands the selected application over to a window of its own.
+  void _openAppWindow() {
+    final view = _windowView;
+    final rect = _newAppRect;
+    final ffi = parent.target;
+    if (view == null || rect == null || ffi == null) return;
+    final display = displayOf(rect, _displayRects());
+    // The new display may be announced after the position, see
+    // handleSyncPeerInfo.
+    if (display == null) return;
+    view.rect = rect;
+    _newAppRect = null;
+    _windowView = null;
+    _finishWindowSelection(false);
+    openMonitorInNewTabOrWindow(display, ffi.id, _pi, appWindow: view);
+  }
+
+  /// Turns this window into the application it was opened for.
+  Future<void> _showAppWindow(WindowView view) async {
+    _windowView = view;
+    await _applyWindowRect(view, view.rect!);
+    _setWindowViewTitle(view.title);
+    await enterBareWindow();
+    // Have the position sent again, it may have changed in the meantime.
+    bind.sessionWindowView(
+        sessionId: sessionId, action: 'select', arg: view.id);
+  }
+
   Future<void> _applyWindowRect(WindowView view, Rect rect) async {
     final ffi = parent.target;
     if (ffi == null) return;
-    final display = displayOf(rect, [
-      for (final d in _pi.displays)
-        Rect.fromLTWH(d.x, d.y, d.width.toDouble(), d.height.toDouble())
-    ]);
-    if (display == null) {
+    final display = displayOf(rect, _displayRects());
+    if (display == null && appWindow == null) {
       await leaveWindowView(notice: true);
       return;
     }
     final resized = view.rect != null && view.rect!.size != rect.size;
     view.rect = rect;
+    // Applied again once its display is announced.
+    if (display == null) return;
     view.display = display;
     if (_pi.currentDisplay != display) {
       openMonitorInTheSameTab(display, ffi, _pi,
@@ -478,6 +536,13 @@ class FfiModel with ChangeNotifier {
 
   clear() {
     _pi = PeerInfo();
+    final app = appWindow;
+    if (app != null) {
+      // Gives the application back to the peer, still open.
+      appWindow = null;
+      bind.sessionWindowView(
+          sessionId: sessionId, action: 'stop', arg: app.id);
+    }
     _dropWindowView();
     lastUserDisplay = null;
     _cancelPendingMonitorRestore();
@@ -1726,6 +1791,18 @@ class FfiModel with ChangeNotifier {
 
     notifyListeners();
 
+    final app = appWindow;
+    if (app != null) {
+      if (_appWindowShown) {
+        // Reconnected: the peer has taken its windows back.
+        closeConnection(id: peerId);
+      } else {
+        _appWindowShown = true;
+        await _showAppWindow(app);
+      }
+      return;
+    }
+
     if (!isCache) {
       tryUseAllMyDisplaysForTheRemoteSession(peerId);
     }
@@ -1910,6 +1987,15 @@ class FfiModel with ChangeNotifier {
       }
       _pi.displays.value = newDisplays;
       _pi.displaysCount.value = _pi.displays.length;
+
+      final view = _windowView;
+      if (_newAppRect != null) {
+        _openAppWindow();
+      } else if (view?.rect != null) {
+        // Displays may have been renumbered.
+        await _applyWindowRect(view!, view.rect!);
+        if (appWindow != null) return;
+      }
 
       if (_pi.currentDisplay == kAllDisplayValue) {
         updateCurDisplay(sessionId);

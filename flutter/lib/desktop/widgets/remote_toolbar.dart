@@ -1314,7 +1314,7 @@ class _WindowMenu extends StatelessWidget {
         ffi.connType == ConnType.defaultConn &&
         ffiModel.keyboard &&
         !ffiModel.viewOnly &&
-        ffiModel.pi.platformAdditions[kPlatformAdditionsSupportWindowView] == 2;
+        ffiModel.pi.platformAdditions[kPlatformAdditionsSupportWindowView] == 3;
     if (!supported) return Offstage();
     return _IconSubmenuButton(
       tooltip: 'Window',
