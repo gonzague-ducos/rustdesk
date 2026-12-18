@@ -271,6 +271,14 @@ class RustdeskImpl {
         ]));
   }
 
+  Future<void> sessionWindowView(
+      {required UuidValue sessionId,
+      required String action,
+      required String windowId,
+      dynamic hint}) {
+    return Future.value();
+  }
+
   Future<String?> sessionGetFlutterOption(
       {required UuidValue sessionId, required String k, dynamic hint}) {
     return Future(

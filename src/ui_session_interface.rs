@@ -412,6 +412,17 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg_out));
     }
 
+    pub fn window_view_action(&self, action: window_view_action::Union) {
+        let mut misc = Misc::new();
+        misc.set_window_view_action(WindowViewAction {
+            union: Some(action),
+            ..Default::default()
+        });
+        let mut msg_out = Message::new();
+        msg_out.set_misc(misc);
+        self.send(Data::Message(msg_out));
+    }
+
     pub fn get_toggle_option(&self, name: String) -> bool {
         self.lc.read().unwrap().get_toggle_option(&name)
     }
@@ -1756,6 +1767,8 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn printer_request(&self, id: i32, path: String);
     fn handle_screenshot_resp(&self, sid: String, msg: String);
     fn handle_terminal_response(&self, response: TerminalResponse);
+    fn set_window_list(&self, _list: WindowList) {}
+    fn set_window_rect(&self, _rect: WindowRect) {}
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {

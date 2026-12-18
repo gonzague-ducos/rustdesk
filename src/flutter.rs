@@ -936,6 +936,34 @@ impl InvokeUiSession for FlutterHandler {
         )
     }
 
+    fn set_window_list(&self, list: WindowList) {
+        let windows: Vec<_> = list
+            .windows
+            .iter()
+            .map(|w| serde_json::json!({"id": w.id.to_string(), "title": w.title}))
+            .collect();
+        self.push_event(
+            "window_list",
+            &[("windows", &serde_json::Value::from(windows).to_string())],
+            &[],
+        );
+    }
+
+    fn set_window_rect(&self, r: WindowRect) {
+        self.push_event(
+            "window_rect",
+            &[
+                ("id", &r.id.to_string()),
+                ("x", &r.x.to_string()),
+                ("y", &r.y.to_string()),
+                ("width", &r.width.to_string()),
+                ("height", &r.height.to_string()),
+                ("gone", &r.gone.to_string()),
+            ],
+            &[],
+        );
+    }
+
     fn set_multiple_windows_session(&self, sessions: Vec<WindowsSession>) {
         let mut msg_vec = Vec::new();
         let mut sessions = sessions;

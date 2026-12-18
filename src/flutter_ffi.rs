@@ -384,6 +384,28 @@ pub fn session_toggle_privacy_mode(session_id: SessionID, impl_key: String, on: 
     }
 }
 
+pub fn session_window_view(session_id: SessionID, action: String, window_id: String) {
+    use base::message_proto::window_view_action::Union;
+    let action = match action.as_str() {
+        "list" => Union::List(true),
+        "stop" => Union::Stop(true),
+        "select" => match window_id.parse() {
+            Ok(id) => Union::Select(id),
+            Err(e) => {
+                log::error!("Invalid window id {window_id}: {e}");
+                return;
+            }
+        },
+        _ => {
+            log::error!("Unknown window view action {action}");
+            return;
+        }
+    };
+    if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+        session.window_view_action(action);
+    }
+}
+
 pub fn session_get_flutter_option(session_id: SessionID, k: String) -> Option<String> {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         Some(session.get_flutter_option(k))

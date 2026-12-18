@@ -2241,6 +2241,12 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(misc::Union::FollowCurrentDisplay(d_idx)) => {
                         self.handler.set_current_display(d_idx);
                     }
+                    Some(misc::Union::WindowList(list)) => {
+                        self.handler.set_window_list(list);
+                    }
+                    Some(misc::Union::WindowRect(rect)) => {
+                        self.handler.set_window_rect(rect);
+                    }
                     _ => {}
                 },
                 Some(message::Union::TestDelay(t)) => {
