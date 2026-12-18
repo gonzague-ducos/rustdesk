@@ -1,6 +1,6 @@
 # Mode Unity : conception
 
-Statut : principe accepté par gducos le 2026-12-18 (les applis isolées quittent l'écran du laptop). Conception à relire, rien n'est codé.
+Statut : conception validée par gducos le 2026-12-18. Rien n'est codé ; le code attend les essais de l'étape 0.
 
 S'appuie sur la fenêtre sans habillage de [`2026-12-18-fenetre-isolee-design.md`](2026-12-18-fenetre-isolee-design.md), section « Version 2 ».
 
