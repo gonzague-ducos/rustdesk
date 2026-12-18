@@ -824,6 +824,32 @@ message MessageQuery {
   int32 switch_display = 1;
 }
 
+// GD Remote: show a single window of the peer.
+message WindowInfo {
+  uint64 id = 1;
+  string title = 2;
+}
+
+message WindowList { repeated WindowInfo windows = 1; }
+
+message WindowRect {
+  uint64 id = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  int32 width = 4;
+  int32 height = 5;
+  // Closed, minimized or refused: the other fields but id are unset.
+  bool gone = 6;
+}
+
+message WindowViewAction {
+  oneof union {
+    bool list = 1;
+    uint64 select = 2;
+    bool stop = 3;
+  }
+}
+
 message Misc {
   oneof union {
     ChatMessage chat_message = 4;
@@ -867,6 +893,10 @@ message Misc {
     // is rebuilt, and held again, the next time it is shown, before any connection names it
     // by id again, so the shape just selected is always there to give.
     uint64 request_cursor_data = 39;
+    // GD Remote fields, numbered far from upstream's.
+    WindowViewAction window_view_action = 1001;
+    WindowList window_list = 1002;
+    WindowRect window_rect = 1003;
   }
 }
 

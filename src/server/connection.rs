@@ -365,6 +365,8 @@ pub struct Connection {
     file_transfer: Option<(String, bool)>,
     view_camera: bool,
     terminal: bool,
+    #[cfg(windows)]
+    window_view: Option<super::window_view::WindowView>,
     port_forward_socket: Option<Framed<TcpStream, BytesCodec>>,
     port_forward_mux: Option<super::port_forward_mux::PortForwardMux>,
     port_forward_address: String,
@@ -581,6 +583,8 @@ impl Connection {
             file_transfer: None,
             view_camera: false,
             terminal: false,
+            #[cfg(windows)]
+            window_view: None,
             port_forward_socket: None,
             port_forward_mux: None,
             port_forward_address: "".to_owned(),
@@ -1968,6 +1972,7 @@ impl Connection {
                 "is_installed".into(),
                 json!(crate::platform::is_installed()),
             );
+            platform_additions.insert("support_window_view".into(), json!(true));
             if crate::platform::is_installed() {
                 platform_additions.extend(virtual_display_manager::get_platform_additions());
             }
@@ -3999,6 +4004,24 @@ impl Connection {
                             self.video_source(),
                         ) {
                             self.send(msg_out).await;
+                        }
+                    }
+                    #[cfg(windows)]
+                    Some(misc::Union::WindowViewAction(action)) => {
+                        use base::message_proto::window_view_action::Union;
+                        let allowed = self.is_remote() && self.peer_keyboard_enabled();
+                        match action.union {
+                            Some(Union::List(_)) if allowed => {
+                                super::window_view::send_list(self.inner.clone());
+                            }
+                            Some(Union::Select(id)) if allowed => {
+                                self.window_view = Some(super::window_view::WindowView::start(
+                                    id,
+                                    self.inner.clone(),
+                                ));
+                            }
+                            Some(Union::Stop(_)) => self.window_view = None,
+                            _ => {}
                         }
                     }
                     // Only to a connection the cursor service would send the shape to.
