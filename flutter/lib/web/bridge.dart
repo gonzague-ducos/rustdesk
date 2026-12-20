@@ -279,6 +279,19 @@ class RustdeskImpl {
     return Future.value();
   }
 
+  Future<void> mainSetTaskbarButton(
+      {required int hwnd,
+      required String icon,
+      required int width,
+      required int height,
+      dynamic hint}) {
+    return Future.value();
+  }
+
+  Future<void> mainResetTaskbarButton({required int hwnd, dynamic hint}) {
+    return Future.value();
+  }
+
   Future<String?> sessionGetFlutterOption(
       {required UuidValue sessionId, required String k, dynamic hint}) {
     return Future(

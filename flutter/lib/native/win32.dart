@@ -34,6 +34,19 @@ void releaseFlutterLeftButton() {
   if (view != 0) win32.PostMessage(view, win32.WM_LBUTTONUP, 0, 0);
 }
 
+/// Native handle of the desktop_multi_window window called [title], or 0.
+///
+/// [Note]
+/// Please use this function wrapped with `Platform.isWindows`.
+int findMultiWindow(String title) {
+  final className = 'RustdeskMultiWindow'.toNativeUtf16();
+  final name = title.toNativeUtf16();
+  final window = win32.FindWindow(className, name);
+  calloc.free(className);
+  calloc.free(name);
+  return window;
+}
+
 /// Get Windows OS version pointer
 ///
 /// [Note]

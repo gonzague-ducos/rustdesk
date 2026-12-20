@@ -20,6 +20,8 @@ Chaque appli est filmée comme si elle était un écran, numéroté à partir de
 - **Appli en arrière-plan** : `PrintWindow`, cinq images par seconde au plus.
 - **Focus** : activer une fenêtre locale met l'appli distante au premier plan. L'hôte attend que ce soit fait (300 ms au plus) avant de traiter le clic qui suit, pour qu'il ne tombe pas sur une autre appli. La molette est ignorée sur une fenêtre locale inactive.
 
+- **Barre des tâches** : l'hôte envoie le titre et l'icône de l'appli (`WindowLook`), vérifiés chaque seconde et renvoyés s'ils changent. Le poste local les donne à la fenêtre, avec un identifiant de barre des tâches (`AppUserModelID`) propre à chacune. Une version plus ancienne en face ignore ce message.
+
 ## Usage
 
 1. La fenêtre de session reste le poste de commande.
@@ -43,6 +45,7 @@ Chaque appli est filmée comme si elle était un écran, numéroté à partir de
 
 ## Limites
 
+- Pas d'icône pour les applis qui n'en déclarent pas par `WM_GETICON` ni par leur classe (certaines du Microsoft Store) : celle de GD Remote reste.
 - Une seule souris et un seul clavier, partagés avec la personne devant le PC distant.
 - Un menu ou une boîte de dialogue qui déborde de l'appli est coupé.
 - Une fenêtre toujours au-dessus des autres, ou une notification, apparaît dans l'image de l'appli active.

@@ -47,6 +47,8 @@ import 'package:flutter_hbb/utils/scale.dart';
 
 import 'package:flutter_hbb/generated_bridge.dart'
     if (dart.library.html) 'package:flutter_hbb/web/bridge.dart';
+import 'package:flutter_hbb/native/win32.dart'
+    if (dart.library.html) 'package:flutter_hbb/web/win32.dart';
 import 'package:flutter_hbb/native/custom_cursor.dart'
     if (dart.library.html) 'package:flutter_hbb/web/custom_cursor.dart';
 
@@ -190,6 +192,8 @@ class FfiModel with ChangeNotifier {
   /// The remote application this window was opened for.
   WindowView? appWindow;
   bool _appWindowShown = false;
+  // Native handle of this window, once it shows [appWindow].
+  int _appWindowHandle = 0;
   bool _onWindowCaption = false;
   Rect? _pendingWindowRect;
   Timer? _resizeRemoteTimer;
@@ -271,6 +275,18 @@ class FfiModel with ChangeNotifier {
     await _applyWindowRect(app, rect);
   }
 
+  /// Gives this window the title and the taskbar icon of the application.
+  void handleWindowLook(Map<String, dynamic> evt) {
+    if (_appWindowHandle == 0 || evt['id'] != appWindow?.id) return;
+    final title = evt['title'] as String;
+    if (title.isNotEmpty) _setWindowViewTitle(title);
+    bind.mainSetTaskbarButton(
+        hwnd: _appWindowHandle,
+        icon: evt['icon'],
+        width: int.parse(evt['icon_width']),
+        height: int.parse(evt['icon_height']));
+  }
+
   Future<void> flushWindowRect() async {
     final app = appWindow;
     final rect = _pendingWindowRect;
@@ -301,8 +317,15 @@ class FfiModel with ChangeNotifier {
   Future<void> _showAppWindow(WindowView app) async {
     _pi.currentDisplay = app.display;
     await _applyWindowRect(app, app.rect);
-    _setWindowViewTitle(app.title);
     final wc = WindowController.fromWindowId(stateGlobal.windowId);
+    if (isWindows) {
+      // The plugin does not tell the handle: look for a title of our own.
+      final mark = 'GD Remote $sessionId';
+      await wc.setTitle(mark);
+      if (appWindow == null) return;
+      _appWindowHandle = findMultiWindow(mark);
+    }
+    _setWindowViewTitle(app.title);
     if (stateGlobal.fullscreen.isTrue) {
       stateGlobal.setFullscreen(false);
       // Wait for the native fullscreen exit to update the window frame.
@@ -317,7 +340,7 @@ class FfiModel with ChangeNotifier {
     if (RemoteCountState.find().value <= 1) stateGlobal.setBareWindow(true);
     await parent.target?.canvasModel.updateViewStyle();
     await _fitLocalWindow();
-    // Have the position sent again, it may have changed in the meantime.
+    // Have the position and the look sent again, they may have changed.
     _windowAction('select', app.id);
   }
 
@@ -379,6 +402,10 @@ class FfiModel with ChangeNotifier {
     appWindow = null;
     _resizeRemoteTimer?.cancel();
     _windowAction('stop', app.id);
+    if (_appWindowHandle != 0) {
+      bind.mainResetTaskbarButton(hwnd: _appWindowHandle);
+      _appWindowHandle = 0;
+    }
     // This may run while widgets are being torn down.
     Future.microtask(() {
       _setWindowViewTitle(null);
@@ -553,6 +580,8 @@ class FfiModel with ChangeNotifier {
         remoteWindows.value = RemoteWindow.parseList(evt['windows'] ?? '');
       } else if (name == 'window_rect') {
         await handleWindowRect(evt);
+      } else if (name == 'window_look') {
+        handleWindowLook(evt);
       } else if (name == 'connection_ready') {
         setConnectionType(peerId, evt['secure'] == 'true',
             evt['direct'] == 'true', evt['stream_type'] ?? '');

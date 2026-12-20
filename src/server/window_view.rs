@@ -4,8 +4,10 @@ use super::{
     window_capture::{self, Slot},
     ConnInner, Subscriber,
 };
-use base::message_proto::{Message, Misc, WindowInfo, WindowList, WindowRect};
-use hbb_common::{throttled_log, tokio::sync::oneshot};
+use base::message_proto::{
+    CursorData, Message, Misc, WindowInfo, WindowList, WindowLook, WindowRect,
+};
+use hbb_common::{bail, throttled_log, tokio::sync::oneshot, ResultType};
 use std::{
     mem::{size_of, zeroed},
     ptr::null_mut,
@@ -13,12 +15,12 @@ use std::{
         mpsc::{channel, RecvTimeoutError, Sender},
         Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use winapi::{
     shared::{
         minwindef::{BOOL, DWORD, FALSE, LPARAM, LRESULT, TRUE},
-        windef::{HWND, POINT, RECT},
+        windef::{HICON, HWND, POINT, RECT},
     },
     um::{dwmapi::DwmGetWindowAttribute, processthreadsapi::GetCurrentThreadId, winuser::*},
 };
@@ -29,6 +31,9 @@ const MAX_TITLE: usize = 256;
 // Short, as the peer must know about the title bar before the button goes down.
 const POLL: Duration = Duration::from_millis(50);
 const HIT_TEST_TIMEOUT_MS: u32 = 50;
+const LOOK_INTERVAL: Duration = Duration::from_secs(1);
+const GET_ICON_TIMEOUT_MS: u32 = 50;
+const MAX_ICON_SIDE: i32 = 64;
 const LOG_INTERVAL: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -39,6 +44,12 @@ struct State {
     height: i32,
     minimized: bool,
     caption: bool,
+}
+
+#[derive(PartialEq)]
+struct Look {
+    title: String,
+    icon: HICON,
 }
 
 enum Command {
@@ -71,6 +82,7 @@ impl WindowView {
             place(hwnd, None);
             window_capture::set_window(display, id);
             let mut last = None;
+            let mut last_look: Option<(Look, Instant)> = None;
             loop {
                 let state = state(hwnd);
                 if state.is_none() {
@@ -81,6 +93,19 @@ impl WindowView {
                     send_rect(&mut conn, id, display, state, "");
                     last = state;
                 }
+                if last_look
+                    .as_ref()
+                    .map_or(true, |(_, at)| at.elapsed() >= LOOK_INTERVAL)
+                {
+                    let look = Look {
+                        title: title(hwnd),
+                        icon: icon(hwnd),
+                    };
+                    if last_look.as_ref().map(|(look, _)| look) != Some(&look) {
+                        send_look(&mut conn, id, &look);
+                    }
+                    last_look = Some((look, Instant::now()));
+                }
                 match rx.recv_timeout(POLL) {
                     Ok(Command::Focus(done)) => {
                         activate(hwnd);
@@ -88,7 +113,10 @@ impl WindowView {
                         done.send(()).ok();
                     }
                     Ok(Command::Resize(width, height)) => place(hwnd, Some((width, height))),
-                    Ok(Command::Report) => last = None,
+                    Ok(Command::Report) => {
+                        last = None;
+                        last_look = None;
+                    }
                     Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return,
                 }
@@ -168,6 +196,73 @@ fn send_rect(
     send(conn, misc);
 }
 
+fn send_look(conn: &mut ConnInner, id: u64, look: &Look) {
+    let icon: CursorData = if look.icon.is_null() {
+        Default::default()
+    } else {
+        icon_data(look.icon).unwrap_or_else(|e| {
+            throttled_log!(LOG_INTERVAL, warn, "Window view: failed to read an icon: {e}");
+            Default::default()
+        })
+    };
+    let mut misc = Misc::new();
+    misc.set_window_look(WindowLook {
+        id,
+        title: look.title.clone(),
+        icon: icon.colors,
+        icon_width: icon.width,
+        icon_height: icon.height,
+        ..Default::default()
+    });
+    send(conn, misc);
+}
+
+fn title(hwnd: HWND) -> String {
+    let mut title = [0u16; MAX_TITLE + 1];
+    let len = unsafe { GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as _) };
+    String::from_utf16_lossy(&title[..len.max(0) as usize])
+}
+
+/// Null if the window has none. It belongs to the window.
+fn icon(hwnd: HWND) -> HICON {
+    unsafe {
+        for kind in [ICON_BIG, ICON_SMALL2] {
+            let mut icon = 0;
+            if SendMessageTimeoutW(
+                hwnd,
+                WM_GETICON,
+                kind as _,
+                0,
+                SMTO_ABORTIFHUNG,
+                GET_ICON_TIMEOUT_MS,
+                &mut icon,
+            ) != 0
+                && icon != 0
+            {
+                return icon as _;
+            }
+        }
+        GetClassLongPtrW(hwnd, GCLP_HICON) as _
+    }
+}
+
+fn icon_data(icon: HICON) -> ResultType<CursorData> {
+    // Icons and cursors are the same objects.
+    let data = crate::platform::windows::get_cursor_data(icon as _)?;
+    if data.width <= MAX_ICON_SIDE && data.height <= MAX_ICON_SIDE {
+        return Ok(data);
+    }
+    unsafe {
+        let small = CopyImage(icon as _, IMAGE_ICON, MAX_ICON_SIDE, MAX_ICON_SIDE, 0) as HICON;
+        if small.is_null() {
+            bail!("CopyImage: {}", std::io::Error::last_os_error());
+        }
+        let data = crate::platform::windows::get_cursor_data(small as _);
+        DestroyIcon(small);
+        data
+    }
+}
+
 fn list() -> Vec<WindowInfo> {
     let mut windows: Vec<WindowInfo> = Vec::new();
     unsafe {
@@ -186,12 +281,11 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     {
         return TRUE;
     }
-    let mut title = [0u16; MAX_TITLE + 1];
-    let len = GetWindowTextW(hwnd, title.as_mut_ptr(), title.len() as _);
-    if len > 0 {
+    let title = title(hwnd);
+    if !title.is_empty() {
         windows.push(WindowInfo {
             id: hwnd as usize as u64,
-            title: String::from_utf16_lossy(&title[..len as usize]),
+            title,
             ..Default::default()
         });
     }

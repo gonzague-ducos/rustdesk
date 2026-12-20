@@ -1769,6 +1769,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn handle_terminal_response(&self, response: TerminalResponse);
     fn set_window_list(&self, _list: WindowList) {}
     fn set_window_rect(&self, _rect: WindowRect) {}
+    fn set_window_look(&self, _look: WindowLook) {}
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {

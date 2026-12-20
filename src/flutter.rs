@@ -968,6 +968,20 @@ impl InvokeUiSession for FlutterHandler {
         );
     }
 
+    fn set_window_look(&self, look: WindowLook) {
+        self.push_event(
+            "window_look",
+            &[
+                ("id", &look.id.to_string()),
+                ("title", &look.title),
+                ("icon", &crate::encode64(&look.icon)),
+                ("icon_width", &look.icon_width.to_string()),
+                ("icon_height", &look.icon_height.to_string()),
+            ],
+            &[],
+        );
+    }
+
     fn set_multiple_windows_session(&self, sessions: Vec<WindowsSession>) {
         let mut msg_vec = Vec::new();
         let mut sessions = sessions;

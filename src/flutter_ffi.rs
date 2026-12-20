@@ -411,6 +411,29 @@ pub fn session_window_view(session_id: SessionID, action: String, arg: String) {
     }
 }
 
+/// `icon` is RGBA in base64, or empty.
+pub fn main_set_taskbar_button(_hwnd: usize, _icon: String, _width: usize, _height: usize) {
+    #[cfg(windows)]
+    {
+        let set = || -> ResultType<()> {
+            let icon = crate::decode64(&_icon)?;
+            crate::platform::windows::app_window::set_taskbar_button(
+                _hwnd, &icon, _width, _height,
+            )
+        };
+        if let Err(e) = set() {
+            log::warn!("Failed to set the taskbar button: {e}");
+        }
+    }
+}
+
+pub fn main_reset_taskbar_button(_hwnd: usize) {
+    #[cfg(windows)]
+    if let Err(e) = crate::platform::windows::app_window::reset_taskbar_button(_hwnd) {
+        log::warn!("Failed to reset the taskbar button: {e}");
+    }
+}
+
 pub fn session_get_flutter_option(session_id: SessionID, k: String) -> Option<String> {
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         Some(session.get_flutter_option(k))

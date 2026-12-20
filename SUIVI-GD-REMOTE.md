@@ -100,6 +100,7 @@ gh connecté sur le VPS (compte `gonzague-ducos`, ex-`kitpedago`, device flow), 
 |---|---|
 | Une seule fenêtre, sans habillage | Branche `feat/fenetre-isolee`, préversion `dev-fenetre`. Validé par gducos (déclaré) le 2026-12-18. |
 | Mode Unity, plusieurs applis | Branche `feat/mode-unity`, préversion `dev-unity` (commit 8e5a244eb, non signée). Fonctionne de station vers laptop-5, déclaré par gducos le 2026-12-20, sans détail des cas essayés. Conception et limites : `docs/superpowers/specs/2026-12-18-mode-unity-design.md`. |
+| Icônes dans la barre des tâches | Codé le 2026-12-20, à essayer : un bouton par appli distante, avec son icône et son titre. |
 | Écrans virtuels | Écartés : laptop-5 est ARM64, pilote Amyuni x86/x64 seulement. Le menu « Affichage virtuel » est masqué pour ces PC dans le code, pas encore compilé. |
 | Coupure de connexion (10054) | Vue une fois le 2026-12-20, cause non établie. Le service avait aussi été trouvé arrêté sur laptop-5 le 2026-12-18. À reprendre avec les journaux si cela revient. |
 | Fusion dans `gd-remote`, release | Non décidées. |

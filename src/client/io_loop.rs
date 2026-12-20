@@ -2247,6 +2247,9 @@ impl<T: InvokeUiSession> Remote<T> {
                     Some(misc::Union::WindowRect(rect)) => {
                         self.handler.set_window_rect(rect);
                     }
+                    Some(misc::Union::WindowLook(look)) => {
+                        self.handler.set_window_look(look);
+                    }
                     _ => {}
                 },
                 Some(message::Union::TestDelay(t)) => {
