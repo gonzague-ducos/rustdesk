@@ -18,6 +18,7 @@ Chaque appli est filmée comme si elle était un écran, numéroté à partir de
 
 - **Appli active à distance** : copie de la zone de l'écran qu'elle occupe. Elle est au premier plan, donc ses menus et boîtes de dialogue sont dans l'image, coupés à ses bords.
 - **Appli en arrière-plan** : `PrintWindow`, cinq images par seconde au plus.
+- **Boîtes de dialogue** : une fenêtre du même programme au premier plan compte comme l'appli active, car Office rattache ses boîtes à une fenêtre cachée et non au classeur. Une boîte qui bloque l'appli reste devant quand la fenêtre locale reprend le focus.
 - **Focus** : activer une fenêtre locale met l'appli distante au premier plan. L'hôte attend que ce soit fait (300 ms au plus) avant de traiter le clic qui suit, pour qu'il ne tombe pas sur une autre appli. La molette est ignorée sur une fenêtre locale inactive.
 
 - **Barre des tâches** : l'hôte envoie le titre et l'icône de l'appli (`WindowLook`), vérifiés chaque seconde et renvoyés s'ils changent. Le poste local les donne à la fenêtre, avec un identifiant de barre des tâches (`AppUserModelID`) propre à chacune. Une pastille bleue dans le coin de l'icône et le nom du PC distant (alias, sinon nom d'hôte, sinon identifiant) à la fin du titre en indiquent l'origine. Une version plus ancienne en face ignore ce message.

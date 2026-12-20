@@ -2,7 +2,7 @@
 
 use super::{
     video_service::CapturerInfo,
-    window_view::{frame, frame_size},
+    window_view::{frame, frame_size, is_in_front},
 };
 use crate::privacy_mode::{get_privacy_mode_conn_id, INVALID_PRIVACY_MODE_CONN_ID};
 use hbb_common::{bail, ResultType};
@@ -173,7 +173,7 @@ impl Capturer {
         if x < 0 || y < 0 || x + self.width > self.outer.0 || y + self.height > self.outer.1 {
             return Err(Error::new(ErrorKind::Other, "unexpected window frame"));
         }
-        let active = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == hwnd;
+        let active = is_in_front(hwnd);
         let done = if active {
             // On top, so that the screen also shows its menus and dialogs, which
             // are windows of their own.

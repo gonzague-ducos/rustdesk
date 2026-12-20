@@ -273,12 +273,7 @@ fn list() -> Vec<WindowInfo> {
 
 unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let windows = &mut *(lparam as *mut Vec<WindowInfo>);
-    let tool = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0;
-    if IsWindowVisible(hwnd) == FALSE
-        || tool
-        || !GetWindow(hwnd, GW_OWNER).is_null()
-        || is_cloaked(hwnd)
-    {
+    if !is_shown(hwnd) || !GetWindow(hwnd, GW_OWNER).is_null() {
         return TRUE;
     }
     let title = title(hwnd);
@@ -290,6 +285,51 @@ unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
         });
     }
     TRUE
+}
+
+/// Visible on screen, not counting tool windows such as floating palettes.
+unsafe fn is_shown(hwnd: HWND) -> bool {
+    IsWindowVisible(hwnd) != FALSE
+        && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
+        && !is_cloaked(hwnd)
+}
+
+fn process_of(hwnd: HWND) -> DWORD {
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    pid
+}
+
+/// The first shown window of `pid` from the top that `accept` takes.
+unsafe fn top_of_process(pid: DWORD, accept: impl Fn(HWND) -> bool) -> Option<HWND> {
+    let mut w = GetTopWindow(null_mut());
+    while !w.is_null() {
+        if process_of(w) == pid && is_shown(w) && accept(w) {
+            return Some(w);
+        }
+        w = GetWindow(w, GW_HWNDNEXT);
+    }
+    None
+}
+
+/// Whether the window, or a window shown for it, has the keyboard.
+///
+/// Office owns its dialogs with a hidden window rather than with the document
+/// window, so a window of the same program also counts, if no other window of
+/// that program that could be listed is above this one.
+pub fn is_in_front(hwnd: HWND) -> bool {
+    unsafe {
+        let front = GetForegroundWindow();
+        if front.is_null() {
+            return false;
+        }
+        if GetAncestor(front, GA_ROOTOWNER) == hwnd {
+            return true;
+        }
+        let pid = process_of(hwnd);
+        process_of(front) == pid
+            && top_of_process(pid, |w| GetWindow(w, GW_OWNER).is_null()) == Some(hwnd)
+    }
 }
 
 unsafe fn is_cloaked(hwnd: HWND) -> bool {
@@ -364,7 +404,7 @@ unsafe fn on_caption(hwnd: HWND, r: &RECT) -> bool {
     let mut target = WindowFromPoint(p);
     if GetAncestor(target, GA_ROOT) != hwnd {
         // Behind another window, or under one of its own menus.
-        if GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == hwnd {
+        if is_in_front(hwnd) {
             return false;
         }
         target = hwnd;
@@ -464,8 +504,16 @@ fn activate(hwnd: HWND) {
         if IsIconic(hwnd) != FALSE {
             ShowWindow(hwnd, SW_RESTORE);
         }
-        // A modal dialog disables its owner, which could then not take the keyboard.
-        let hwnd = GetLastActivePopup(hwnd);
+        // A modal dialog disables its owner, which could then not take the
+        // keyboard, and must stay above it.
+        let hwnd = if IsWindowEnabled(hwnd) == FALSE {
+            top_of_process(process_of(hwnd), |w| {
+                w != hwnd && IsWindowEnabled(w) != FALSE
+            })
+            .unwrap_or_else(|| GetLastActivePopup(hwnd))
+        } else {
+            GetLastActivePopup(hwnd)
+        };
         if GetForegroundWindow() == hwnd {
             return;
         }
