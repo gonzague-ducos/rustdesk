@@ -4180,6 +4180,15 @@ pub fn is_x64() -> bool {
     unsafe { sys_info.u.s().wProcessorArchitecture == PROCESSOR_ARCHITECTURE_AMD64 }
 }
 
+/// `GetNativeSystemInfo` reports x64 to an emulated x64 process, so read the
+/// machine-wide value instead.
+pub fn is_arm64_host() -> bool {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey("SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment")
+        .and_then(|key| key.get_value::<String, _>("PROCESSOR_ARCHITECTURE"))
+        .map_or(false, |arch| arch.eq_ignore_ascii_case("ARM64"))
+}
+
 pub fn release_arch_suffix() -> Option<&'static str> {
     match std::env::consts::ARCH {
         "x86_64" => Some("x86_64"),

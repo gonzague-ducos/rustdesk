@@ -27,6 +27,7 @@ pub fn is_virtual_display_supported() -> bool {
     #[cfg(target_os = "windows")]
     {
         is_windows_version_or_greater(10, 0, 19041, 0, 0)
+            && !crate::platform::windows::is_arm64_host()
     }
     #[cfg(not(target_os = "windows"))]
     {
@@ -45,6 +46,11 @@ pub fn plug_in_headless() -> ResultType<()> {
 pub fn get_platform_additions() -> serde_json::Map<String, serde_json::Value> {
     let mut map = serde_json::Map::new();
     if !crate::platform::windows::is_self_service_running() {
+        return map;
+    }
+    // The drivers only exist for x86 and x64. Peers replay their saved virtual
+    // displays on every connection unless they see no implementation here.
+    if crate::platform::windows::is_arm64_host() {
         return map;
     }
     map.insert("idd_impl".into(), serde_json::json!(IDD_IMPL));
