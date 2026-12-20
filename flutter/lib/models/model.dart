@@ -386,6 +386,13 @@ class FfiModel with ChangeNotifier {
   void _setWindowViewTitle(String? title) {
     final id = parent.target?.id;
     if (id == null) return;
+    if (title != null) {
+      title = appWindowTitle(
+          title,
+          bind.mainGetPeerOptionSync(id: id, key: 'alias'),
+          _pi.hostname,
+          id);
+    }
     if (title == null) {
       windowViewTitles.remove(id);
     } else {

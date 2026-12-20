@@ -27,6 +27,8 @@ use windows::Win32::System::Com;
 
 const MAX_ICON_SIDE: usize = 256;
 const SET_ICON_TIMEOUT_MS: u32 = 1000;
+// The color of the GD Remote icon.
+const BADGE_COLOR: [u8; 3] = [0x1F, 0x4E, 0x79];
 
 /// Gives the window a taskbar button of its own, with `rgba` as its icon if
 /// there is one.
@@ -108,6 +110,7 @@ fn create_icon(rgba: &[u8], width: usize, height: usize) -> ResultType<HICON> {
         bail!("Invalid icon: {width}x{height}, {} bytes", rgba.len());
     }
     let mut bgra = rgba.to_vec();
+    add_badge(&mut bgra, width, height);
     for pixel in bgra.chunks_exact_mut(4) {
         pixel.swap(0, 2);
     }
@@ -131,6 +134,32 @@ fn create_icon(rgba: &[u8], width: usize, height: usize) -> ResultType<HICON> {
         );
     }
     Ok(icon)
+}
+
+/// A dot in the bottom right corner, as for a shortcut: the application is
+/// remote.
+fn add_badge(rgba: &mut [u8], width: usize, height: usize) {
+    let side = (width.min(height) as f32 * 0.4).max(5.0);
+    let radius = side / 2.0;
+    let ring = (side / 8.0).max(1.0);
+    let (cx, cy) = (width as f32 - radius, height as f32 - radius);
+    for y in 0..height {
+        for x in 0..width {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            // Anti-aliased edges.
+            let coverage = (radius - d + 0.5).clamp(0.0, 1.0);
+            if coverage == 0.0 {
+                continue;
+            }
+            let inner = (radius - ring - d + 0.5).clamp(0.0, 1.0);
+            let pixel = &mut rgba[(y * width + x) * 4..][..4];
+            for c in 0..3 {
+                let badge = BADGE_COLOR[c] as f32 * inner + 255.0 * (1.0 - inner);
+                pixel[c] = (badge * coverage + pixel[c] as f32 * (1.0 - coverage)) as u8;
+            }
+            pixel[3] = (255.0 * coverage + pixel[3] as f32 * (1.0 - coverage)) as u8;
+        }
+    }
 }
 
 /// Returns the previous icon.

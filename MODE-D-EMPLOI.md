@@ -52,7 +52,7 @@ Version d'essai seulement (préversion `dev-unity`), à installer sur les deux P
 
 1. Dans la barre d'outils de la session, cliquer sur l'icône **Fenêtre** (2e, entre l'épingle et l'éclair), puis choisir l'appli : elle s'ouvre à part, sans habillage GD Remote.
 2. Pour une autre appli, revenir à la fenêtre de session et recommencer. Huit au maximum.
-3. Chaque appli a son bouton dans la barre des tâches, avec son icône et son titre. Certaines applis du Microsoft Store gardent l'icône de GD Remote. Épingler une appli distante n'est pas prévu.
+3. Chaque appli a son bouton dans la barre des tâches, avec son icône et son titre. Une pastille bleue sur l'icône et le nom du PC distant à la fin du titre (« Budget.xlsx - Excel · laptop-5 ») rappellent que l'appli est distante. Certaines applis du Microsoft Store gardent l'icône de GD Remote. Épingler une appli distante n'est pas prévu.
 4. Fermer l'appli ferme sa fenêtre locale. La connexion se termine avec la dernière fenêtre locale.
 
 Limites : une seule souris et un seul clavier, partagés avec la personne devant le PC distant ; un menu qui déborde de l'appli est coupé ; une appli en arrière-plan est rafraîchie cinq fois par seconde au plus.

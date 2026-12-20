@@ -44,6 +44,15 @@ class WindowView {
   }
 }
 
+/// [title] followed by the computer it comes from, the alias if there is one.
+String appWindowTitle(
+    String title, String alias, String hostname, String peerId) {
+  final origin = [alias, hostname, peerId].firstWhere((s) => s.isNotEmpty,
+      orElse: () => '');
+  if (origin.isEmpty) return title;
+  return title.isEmpty ? origin : '$title · $origin';
+}
+
 Rect windowRectOf(Map<String, dynamic> evt) => Rect.fromLTWH(
     double.parse(evt['x']),
     double.parse(evt['y']),

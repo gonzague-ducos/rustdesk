@@ -42,6 +42,12 @@ void main() {
     expect(r.rect, v.rect);
   });
 
+  test('the title tells where the application runs', () {
+    expect(appWindowTitle('Excel', 'Bureau', 'laptop-5', '42'), 'Excel · Bureau');
+    expect(appWindowTitle('Excel', '', 'laptop-5', '42'), 'Excel · laptop-5');
+    expect(appWindowTitle('', '', '', '42'), '42');
+  });
+
   test('window list survives bad json', () {
     final l = RemoteWindow.parseList('[{"id":"42","title":"Bloc-notes"}]');
     expect(l.single.id, '42');
