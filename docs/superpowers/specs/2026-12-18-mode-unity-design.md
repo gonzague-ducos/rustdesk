@@ -1,6 +1,6 @@
 # Mode Unity : conception
 
-Statut : codé le 2026-12-19 sur `feat/mode-unity`, à essayer. Remplace le mode à une seule fenêtre de [`2026-12-18-fenetre-isolee-design.md`](2026-12-18-fenetre-isolee-design.md), dont il garde la fenêtre sans habillage.
+Statut : codé le 2026-12-19 sur `feat/mode-unity`, fonctionne de station vers laptop-5 (déclaré par gducos le 2026-12-20). Remplace le mode à une seule fenêtre de [`2026-12-18-fenetre-isolee-design.md`](2026-12-18-fenetre-isolee-design.md), dont il garde la fenêtre sans habillage.
 
 ## But
 
@@ -49,7 +49,3 @@ Chaque appli est filmée comme si elle était un écran, numéroté à partir de
 - Certaines applis suspendent leur affichage quand elles sont cachées (vidéo dans un navigateur).
 - Chaque appli en arrière-plan coûte du processeur à distance.
 - Applis en administrateur : GD Remote doit tourner comme service.
-
-## À vérifier en essai
-
-`PrintWindow` depuis le service GD Remote : l'essai a été fait sous le compte de l'utilisateur.

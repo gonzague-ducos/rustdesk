@@ -6,7 +6,7 @@
 # Usage: powershell -ExecutionPolicy Bypass -File res\gd-remote-sign.ps1 -Tag dev -Repo <owner>/rustdesk
 param(
   [Parameter(Mandatory)] [string] $Tag,
-  [string] $Repo = "kitpedago/rustdesk",
+  [string] $Repo = "gonzague-ducos/rustdesk",
   [string] $Subject = "SARL IN SET",
   [string] $Timestamp = "http://time.certum.pl"
 )

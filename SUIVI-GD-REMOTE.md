@@ -49,7 +49,7 @@ Principe : **zéro modification du sous-module `libs/hbb_common`** (reste point�
 | Modes | Aucune modification : défauts upstream = mot de passe **ou** clic d'acceptation. Parc = définir un mot de passe permanent fort à l'installation (`--password` en silencieux) → non surveillé. Tiers = lance l'app, donne son ID, accepte le clic → surveillé. |
 
 Dépôts distants (2026-10-16) :
-- GitHub (public, CI) : https://github.com/kitpedago/rustdesk — fork de rustdesk/rustdesk, branche par défaut `gd-remote`, remote `github`.
+- GitHub (public, CI) : https://github.com/gonzague-ducos/rustdesk — fork de rustdesk/rustdesk, branche par défaut `gd-remote`, remote `github`.
 - Forgejo (miroir) : https://git.gd.solutions/in-set/rustdesk — privé, branche par défaut `gd-remote`, remote `forgejo`.
 - Après chaque commit : `git push github gd-remote && git push forgejo gd-remote`.
 
@@ -63,11 +63,11 @@ GitHub Actions sur le fork (dépôt public = runners Windows/Linux gratuits). Ri
 | Workflow réutilisable | `flutter-build.yml` upstream réduit (2635 → 641 lignes) : `generate-bridge`, `TopMostWindow` x64, `build-for-windows-flutter` x64, `build-rustdesk-android` arm64. Jobs iOS/Linux/macOS/web/sciter/sbom/MSI supprimés. Autres workflows upstream (ci, nightly, tag, fdroid…) supprimés sur `gd-remote`. |
 | Windows | Installeur auto-extractible `GD-Remote-<ver>-x86_64.exe` (`libs/portable`). **L'exe empaqueté doit s'appeler `GD-Remote.exe`** : `install_me` copie le dossier tel quel sans renommer (seul `update_me` renomme) ; avec `rustdesk.exe` le service et les raccourcis pointaient sur un fichier absent (bug trouvé le 2026-10-16 soir, builds 1 à 4 concernés, corrigé en CI par `Rename-Item` avant empaquetage). Un smoke-test `--silent-install` sur le runner vérifie désormais l'installation (vert depuis le build 6 du 2026-10-17 : exe présent, service RUNNING). Signature `signtool` (SHA-256 + horodatage) des exe/dll puis de l'installeur, seulement si `WINDOWS_PFX_BASE64` est défini. MSI retiré : `res/msi/preprocess.py` suppose « RustDesk », à reprendre si déploiement GPO. |
 | Android | `GD-Remote-<ver>-aarch64.apk` (téléphones, tablettes, Chromebooks ARM) et `GD-Remote-<ver>-x86_64.apk` (Chromebooks Intel, émulateur ; ajouté le 2026-10-31), signés par `r0adkll/sign-android-release` avec le keystore ci-dessous. armv7 (téléphones d'avant 2015) et x86 32 bits retirés ; les étapes du job les gèrent encore, il suffit de rajouter l'entrée de matrice. |
-| Secrets GitHub | `ANDROID_SIGNING_KEY` (jks base64), `ANDROID_ALIAS`, `ANDROID_KEY_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `WINDOWS_PFX_BASE64`, `WINDOWS_PFX_PASSWORD`. Poussés par `/opt/rustdesk-secrets/set-github-secrets.sh kitpedago/rustdesk` (fait le 2026-10-16, secrets Android). |
+| Secrets GitHub | `ANDROID_SIGNING_KEY` (jks base64), `ANDROID_ALIAS`, `ANDROID_KEY_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `WINDOWS_PFX_BASE64`, `WINDOWS_PFX_PASSWORD`. Poussés par `/opt/rustdesk-secrets/set-github-secrets.sh gonzague-ducos/rustdesk` (fait le 2026-10-16, secrets Android). |
 | Keystore Android | `/opt/rustdesk-secrets/gd-remote-android.jks` (PKCS12, alias `gd-remote`, RSA 4096, 10 000 j), mots de passe dans `android-keystore.env` (dossier 700, fichiers 600). **À sauvegarder hors VPS** : perdu = impossible de mettre à jour l'APK. |
-| Certificat Windows | **Certum Code Signing in the Cloud** (SimplySign), CN « SARL IN SET », 3 ans. Clé non exportable : pas de .pfx, pas de signature en CI. Flux : la CI publie `GD-Remote-<ver>-x86_64.exe` non signé → sur un PC Windows avec SimplySign Desktop connecté, `res/gd-remote-sign.ps1 -Tag <tag> -Repo kitpedago/rustdesk` télécharge, signe (`signtool /n "SARL IN SET"`, horodatage `time.certum.pl`), vérifie et ré-uploade. Seul l'installeur est signé (suffit pour SmartScreen) ; les exe/dll internes restent non signés — amélioration possible : signer le dossier `rustdesk-unsigned-windows-x86_64` puis reconstruire le packer en local. Les étapes `.pfx` du workflow restent pour un éventuel autre certificat. |
+| Certificat Windows | **Certum Code Signing in the Cloud** (SimplySign), CN « SARL IN SET », 3 ans. Clé non exportable : pas de .pfx, pas de signature en CI. Flux : la CI publie `GD-Remote-<ver>-x86_64.exe` non signé → sur un PC Windows avec SimplySign Desktop connecté, `res/gd-remote-sign.ps1 -Tag <tag> -Repo gonzague-ducos/rustdesk` télécharge, signe (`signtool /n "SARL IN SET"`, horodatage `time.certum.pl`), vérifie et ré-uploade. Seul l'installeur est signé (suffit pour SmartScreen) ; les exe/dll internes restent non signés — amélioration possible : signer le dossier `rustdesk-unsigned-windows-x86_64` puis reconstruire le packer en local. Les étapes `.pfx` du workflow restent pour un éventuel autre certificat. |
 
-gh connecté sur le VPS (compte `kitpedago`, device flow), Actions activées, secrets Android poussés, premier `workflow_dispatch` lancé le 2026-10-16 (tag `dev`).
+gh connecté sur le VPS (compte `gonzague-ducos`, ex-`kitpedago`, device flow), Actions activées, secrets Android poussés, premier `workflow_dispatch` lancé le 2026-10-16 (tag `dev`).
 
 ## Durcissement (Phase 5)
 
@@ -93,6 +93,16 @@ gh connecté sur le VPS (compte `kitpedago`, device flow), Actions activées, se
 - [x] Phase 3 — fork + rebranding + serveur préconfiguré (voir section Fork). Non compilé localement : vérification = build CI en Phase 4.
 - [x] Phase 4 — CI verte le 2026-10-16 (run 38956935021, ~48 min à froid) : prerelease `dev` sur GitHub avec `GD-Remote-1.5.0-x86_64.exe` (25,8 Mo, non signé, à signer via `res/gd-remote-sign.ps1`) et `GD-Remote-1.5.0-aarch64-signed.apk` (28,7 Mo, signé CN=GD Remote, package `solutions.gd.remote`). Défaut corrigé ensuite : les propriétés de fichier de l'installeur venaient de `libs/portable/Cargo.toml` (winres) et disaient encore « RustDesk » → remplacées (build 2 relancé). **À valider par gducos** : installation Windows (nom, icône, serveur/clé préremplis, connexion au parc), APK Android (installation, nom, connexion).
 - [x] Phase 5 — serveur `-k _` + logs, mot de passe 12 car., script de rotation, verrou serveur/clé. Build 3 vert (run 38967136200, commit 3ae214afb) publié sur `dev` le 2026-10-16 21:46 UTC. Validé par gducos (déclaré) le 2026-10-16 21:48 UTC : Réseau grisé, mot de passe court refusé, connexion parc OK. **Correctif ensuite** : l'installation Windows échouait (exe non renommé, voir Phase 4) ; build 5 publié le 2026-10-16 23:20 UTC avec `GD-Remote.exe` empaqueté. Réinstallation validée par gducos (déclaré) le 2026-10-16 23:27 UTC sur deux PC : `GD-Remote.exe` présent, service RUNNING, connexion OK.
+
+## Applis distantes en fenêtres séparées (décembre 2026)
+
+| Point | État |
+|---|---|
+| Une seule fenêtre, sans habillage | Branche `feat/fenetre-isolee`, préversion `dev-fenetre`. Validé par gducos (déclaré) le 2026-12-18. |
+| Mode Unity, plusieurs applis | Branche `feat/mode-unity`, préversion `dev-unity` (commit 8e5a244eb, non signée). Fonctionne de station vers laptop-5, déclaré par gducos le 2026-12-20, sans détail des cas essayés. Conception et limites : `docs/superpowers/specs/2026-12-18-mode-unity-design.md`. |
+| Écrans virtuels | Écartés : laptop-5 est ARM64, pilote Amyuni x86/x64 seulement. Le menu « Affichage virtuel » est masqué pour ces PC dans le code, pas encore compilé. |
+| Coupure de connexion (10054) | Vue une fois le 2026-12-20, cause non établie. Le service avait aussi été trouvé arrêté sur laptop-5 le 2026-12-18. À reprendre avec les journaux si cela revient. |
+| Fusion dans `gd-remote`, release | Non décidées. |
 
 ## Restes (hors périmètre livré)
 

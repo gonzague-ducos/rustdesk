@@ -2,7 +2,7 @@
 
 GD Remote est un client RustDesk (GPLv3) rebrandé par SARL IN SET. Il ne parle qu'à notre serveur `relay.gd.solutions` : le serveur et la clé sont figés dans l'application (Paramètres › Réseau grisé). Aucun service tiers, aucun compte à créer.
 
-Téléchargements : https://github.com/kitpedago/rustdesk/releases (prendre la dernière release, fichiers `GD-Remote-<version>-x86_64.exe` pour Windows, `GD-Remote-<version>-aarch64-signed.apk` pour Android (téléphones, tablettes, Chromebooks ARM) et `GD-Remote-<version>-x86_64-signed.apk` pour les Chromebooks Intel).
+Téléchargements : https://github.com/gonzague-ducos/rustdesk/releases (prendre la dernière release, fichiers `GD-Remote-<version>-x86_64.exe` pour Windows, `GD-Remote-<version>-aarch64-signed.apk` pour Android (téléphones, tablettes, Chromebooks ARM) et `GD-Remote-<version>-x86_64-signed.apk` pour les Chromebooks Intel).
 
 Deux usages :
 
@@ -45,6 +45,16 @@ Depuis Windows ou Android avec GD Remote, ou depuis iPhone/iPad (voir §4) :
 4. Fermer l'onglet termine la session. Le presse-papier est partagé dans les deux sens pendant la session (texte, images, fichiers copiés).
 
 Les machines connues apparaissent dans « Sessions récentes » ; clic droit › « Ajouter aux favoris » / renommer. Le carnet d'adresses est local au poste de l'intervenant.
+
+### Ouvrir des applis distantes dans leurs propres fenêtres (Windows vers Windows)
+
+Version d'essai seulement (préversion `dev-unity`), à installer sur les deux PC. Le PC distant doit avoir GD Remote installé, service démarré.
+
+1. Dans la barre d'outils de la session, cliquer sur l'icône **Fenêtre** (2e, entre l'épingle et l'éclair), puis choisir l'appli : elle s'ouvre à part, sans habillage GD Remote.
+2. Pour une autre appli, revenir à la fenêtre de session et recommencer. Huit au maximum.
+3. Fermer l'appli ferme sa fenêtre locale. La connexion se termine avec la dernière fenêtre locale.
+
+Limites : une seule souris et un seul clavier, partagés avec la personne devant le PC distant ; un menu qui déborde de l'appli est coupé ; une appli en arrière-plan est rafraîchie cinq fois par seconde au plus.
 
 ## 3. Aider ponctuellement un tiers (mode surveillé)
 
@@ -104,7 +114,7 @@ docker compose pull && docker compose up -d                # mise à jour de l'i
 
 1. Dans `/opt/rustdesk` (branche `gd-remote`) : faire les modifications, bumper si besoin la version (`VERSION` dans `.github/workflows/flutter-build.yml`, `Cargo.toml`, `flutter/pubspec.yaml`, `libs/portable/Cargo.toml`), commit.
 2. `git push github gd-remote && git push forgejo gd-remote`.
-3. Build : `gh workflow run gd-remote.yml -R kitpedago/rustdesk --ref gd-remote -f upload-tag=dev` (test) ou tag `gd-x.y.z` poussé sur GitHub (release). ~25 min ; les fichiers arrivent dans la prerelease du tag.
+3. Build : `gh workflow run gd-remote.yml -R gonzague-ducos/rustdesk --ref gd-remote -f upload-tag=dev` (test) ou tag `gd-x.y.z` poussé sur GitHub (release). ~25 min ; les fichiers arrivent dans la prerelease du tag.
 4. **Signer l'exe** sur un PC Windows avec SimplySign Desktop connecté et `gh` connecté : `powershell -ExecutionPolicy Bypass -File res\gd-remote-sign.ps1 -Tag gd-x.y.z`. Le script télécharge, signe (Certum, SARL IN SET), vérifie et remplace le fichier de la release.
 5. Sur GitHub, décocher « pre-release » pour en faire la version courante. Diffuser le lien.
 
@@ -118,6 +128,7 @@ Montée de version RustDesk amont : `git fetch` du dépôt upstream, rebase de `
 | « Clé incompatible » / échec de poignée de main | Client RustDesk officiel sans notre clé, ou mauvaise clé saisie (iOS) | Utiliser GD Remote, ou corriger la clé (§4) |
 | ID introuvable / hors ligne | Machine éteinte, service arrêté, ou désinstallée | Sur la machine : `services.msc` › service GD-Remote démarré ; ou relancer l'app |
 | Mot de passe refusé | Mot de passe changé, ou 2FA attendu | Vérifier le gestionnaire de mots de passe ; code TOTP |
+| « Failed to plug in virtual display » à chaque connexion | Un clic sur « Affichage virtuel » est mémorisé sur le poste de l'intervenant et rejoué ; le pilote n'existe pas pour les PC ARM64 | Fermer les sessions, puis supprimer la ligne `virtual-display` de `%APPDATA%\GD-Remote\config\peers\<ID>.toml` sur le poste de l'intervenant |
 | Session lente, « relais » dans la barre | P2P impossible (NAT stricts), tout passe par le VPS | Normal ; qualité réglable dans la barre d'outils (Affichage › qualité / codec) |
 | SmartScreen bloque l'exe | Fichier non signé (build `dev`) ou signature absente | Utiliser la release signée ; sinon « Exécuter quand même » |
 | Android : écran noir côté contrôleur | Capture d'écran refusée | Relancer « Partager l'écran » et accepter la capture |
