@@ -901,6 +901,12 @@ class _RemotePageState extends State<RemotePage>
       _syncMacOSKeyboardGrab();
     } else if (!isWindows) {
       _ffi.inputModel.enterOrLeave(false);
+    } else if (_ffi.ffiModel.appWindow != null &&
+        !_ffi.inputModel.hasPressedButtons) {
+      // A remote application must feel like a local one: outside it, keys such
+      // as Win or Alt+Tab are this computer's. enterView() takes them back.
+      // onFocusChange does enterOrLeave.
+      _rawKeyFocusNode.unfocus();
     }
   }
 
